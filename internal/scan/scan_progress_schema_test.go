@@ -496,6 +496,27 @@ func TestScanProgressSchema(t *testing.T) {
 			wantValid: true,
 		},
 		{
+			name: "completed-dependencies-with-a-failed-ecosystem",
+			document: `{
+				"event": "scan_progress",
+				"schema_version": "1",
+				"phase": "dependencies",
+				"status": "completed",
+				"parent_phase": "scan",
+				"duration_ms": 1,
+				"details": {
+					"deps_scanned": 3,
+					"deps_skipped": 0,
+					"deps_failed": 0,
+					"deps_with_findings": 1,
+					"total_dep_findings": 2,
+					"ecosystems": ["node"],
+					"ecosystems_skipped": [{"ecosystem": "python", "reason": "resolution_failed", "error_code": "dependency_resolution_failed"}]
+				}
+			}`,
+			wantValid: true,
+		},
+		{
 			name: "skipped-ecosystem-entry-without-reason",
 			document: `{
 				"event": "scan_progress",

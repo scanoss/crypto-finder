@@ -129,7 +129,6 @@ exports.sign = function (x) {
 				details, _ = event["details"].(map[string]any)
 			}
 		}
-		progressTransitions(t, stderr.String())
 		return got, details, stderr.String(), nil
 	}
 
