@@ -150,3 +150,40 @@ exports.sign = function (x) {
 		t.Errorf("a scan whose only ecosystem fails: err %v, want dependency_resolution_failed\nstderr:\n%s", err, stderr)
 	}
 }
+
+// An ecosystem with nothing pinned sends no request, so it is not a success
+// that keeps a scan alive: when every request that was sent fails, the scan
+// still fails with dependency_resolution_failed, as a scan of that one
+// ecosystem alone does.
+func TestScanFailsWhenEveryRequestSentFails(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires a compiled CLI")
+	}
+	binary := buildProgressCryptoFinder(t)
+	dir := t.TempDir()
+	ruleset := nodeDependencyRuleset(t, dir)
+	project := filepath.Join(dir, "project")
+	writeAnnotateCardsFile(t, filepath.Join(project, "package.json"), `{"name":"app","main":"index.js"}`)
+	writeAnnotateCardsFile(t, filepath.Join(project, "package-lock.json"), `{"name":"app","lockfileVersion":3,"packages":{"":{"name":"app"}}}`)
+	writeAnnotateCardsFile(t, filepath.Join(project, "index.js"), "console.log(\"x\");\n")
+	writeAnnotateCardsFile(t, filepath.Join(project, "requirements.txt"), "pyjwt==2.10.1\n")
+	writeAnnotateCardsFile(t, filepath.Join(project, "app", "__init__.py"), "")
+	writeAnnotateCardsFile(t, filepath.Join(project, "app", "auth.py"), "import jwt\n\n\ndef token(key):\n    return jwt.encode({\"sub\": \"x\"}, key, algorithm=\"HS256\")\n")
+
+	server := pypiRateLimitedAPIStub(t)
+	defer server.Close()
+
+	out := filepath.Join(dir, "out")
+	cmd := exec.CommandContext(t.Context(), binary,
+		"scan", "--no-remote-rules", "--rules-dir", ruleset, "--languages", "javascript,python", "--progress",
+		"--scan-dependencies", "--api-url", server.URL, "--api-key", "test", "--allow-http",
+		"--offline-cache-dir", filepath.Join(dir, "cache"),
+		"--output", out+".json", "--export-callgraph", out+".callgraph.json", project)
+	cmd.Env = append(progressTestEnv(dir), "VIRTUAL_ENV=")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if err == nil || !strings.Contains(stderr.String(), "dependency_resolution_failed") {
+		t.Errorf("an empty npm closure beside a refused Python request: err %v, want the scan to fail with dependency_resolution_failed\nstderr:\n%s", err, stderr.String())
+	}
+}
