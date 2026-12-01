@@ -311,9 +311,9 @@ func planApplicationReachabilities(ctx context.Context, graphs *graphStore, targ
 // An ecosystem whose dependency scan fails leaves the report as it was and
 // is listed in the phase's ecosystems_skipped with reason resolution_failed:
 // the other ecosystems keep their findings, and the first that succeeds is
-// the primary result. Only when every ecosystem fails does the phase fail,
-// with the first ecosystem's error; a canceled or expired scan context
-// fails it at once.
+// the primary result. When no ecosystem that sent a request succeeded, the
+// phase fails with the first ecosystem's error; a canceled or expired scan
+// context fails it at once.
 func runApplicationReachability(
 	ctx context.Context,
 	progress *scanutil.ProgressWriter,
@@ -350,8 +350,9 @@ func runApplicationReachability(
 
 // applicationReachabilities runs applicationReachability for every plan and
 // returns the primary result with the dependencies phase details. A plan
-// that fails is listed in ecosystems_skipped; with no plan left the first
-// failure is returned, and a canceled or expired ctx stops at once.
+// that fails is listed in ecosystems_skipped; when no plan that sent a
+// request succeeded the first failure is returned, and a canceled or expired
+// ctx stops at once.
 func applicationReachabilities(
 	ctx context.Context,
 	cfg *config.Config,
@@ -365,6 +366,7 @@ func applicationReachabilities(
 	var primary *engine.DepScanResult
 	var details map[string]any
 	var firstErr error
+	resolvedAny := false
 	failed := []ecosystemSkip{}
 	for _, plan := range plans {
 		result, planDetails, err := applicationReachability(ctx, cfg, plan, target, report, javaRuntime, skipMatcher, rulesManager)
@@ -378,6 +380,7 @@ func applicationReachabilities(
 			failed = append(failed, failedEcosystem(plan.closure.Ecosystem, err))
 			continue
 		}
+		resolvedAny = resolvedAny || len(plan.closure.Resolved.Dependencies) > 0
 		report = result.Report
 		details = mergeDependencyPhaseDetails(details, planDetails)
 		if primary == nil {
@@ -387,7 +390,10 @@ func applicationReachabilities(
 		primary.Report = report
 		primary.AdditionalEcosystems = append(primary.AdditionalEcosystems, result)
 	}
-	if primary == nil {
+	// An ecosystem with nothing pinned sends no request, so its success says
+	// nothing about the API: with every request that was sent failing, the
+	// phase fails as a scan of those ecosystems alone would.
+	if primary == nil || (firstErr != nil && !resolvedAny) {
 		return nil, nil, firstErr
 	}
 	slices.SortFunc(failed, func(a, b ecosystemSkip) int { return strings.Compare(a.Ecosystem, b.Ecosystem) })

@@ -6,6 +6,7 @@
   ecosystem in `ecosystems_skipped` with reason `resolution_failed` and its
   failure code in the new optional `error_code`, and the scan logs a warning.
   `ecosystems_skipped` is now always written, empty when no ecosystem failed.
-  A scan whose every ecosystem fails still fails with
-  `dependency_resolution_failed`, and a canceled or timed-out scan still stops
+  A scan in which every ecosystem that sent a request fails still fails
+  with `dependency_resolution_failed`, even beside an ecosystem with no
+  pinned dependencies, and a canceled or timed-out scan still stops
   at once.
