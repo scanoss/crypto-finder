@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -50,6 +51,9 @@ const (
 	// an ecosystem this version does not resolve (any but Java, Python, Go,
 	// JavaScript/TypeScript, Rust, Ruby and C#).
 	depSkipEcosystemNotSupported = "ecosystem_not_supported"
+	// depSkipResolutionFailed: an ecosystem's dependency scan failed while
+	// another ecosystem's succeeded (ecosystems_skipped).
+	depSkipResolutionFailed = "resolution_failed"
 )
 
 var scanApplicationReachabilityMaxChains int
@@ -303,6 +307,13 @@ func planApplicationReachabilities(ctx context.Context, graphs *graphStore, targ
 // on the report the previous one returned, so findings accumulate, and its
 // result joins the first's AdditionalEcosystems, as auto mode on main
 // resolves every ecosystem with a manifest (#902).
+//
+// An ecosystem whose dependency scan fails leaves the report as it was and
+// is listed in the phase's ecosystems_skipped with reason resolution_failed:
+// the other ecosystems keep their findings, and the first that succeeds is
+// the primary result. When no ecosystem that sent a request succeeded, the
+// phase fails with the first ecosystem's error; a canceled or expired scan
+// context fails it at once.
 func runApplicationReachability(
 	ctx context.Context,
 	progress *scanutil.ProgressWriter,
@@ -319,25 +330,7 @@ func runApplicationReachability(
 			return nil, progressWriteFailure(err)
 		}
 	}
-	var primary *engine.DepScanResult
-	var details map[string]any
-	var err error
-	for _, plan := range plans {
-		var result *engine.DepScanResult
-		var planDetails map[string]any
-		result, planDetails, err = applicationReachability(ctx, cfg, plan, target, report, javaRuntime, skipMatcher, rulesManager)
-		if err != nil {
-			break
-		}
-		report = result.Report
-		details = mergeDependencyPhaseDetails(details, planDetails)
-		if primary == nil {
-			primary = result
-			continue
-		}
-		primary.Report = report
-		primary.AdditionalEcosystems = append(primary.AdditionalEcosystems, result)
-	}
+	primary, details, err := applicationReachabilities(ctx, cfg, plans, target, report, javaRuntime, skipMatcher, rulesManager)
 	if progress != nil {
 		var progressErr error
 		if err != nil {
@@ -353,6 +346,80 @@ func runApplicationReachability(
 		return nil, err
 	}
 	return primary, nil
+}
+
+// applicationReachabilities runs applicationReachability for every plan and
+// returns the primary result with the dependencies phase details. A plan
+// that fails is listed in ecosystems_skipped; when no plan that sent a
+// request succeeded the first failure is returned, and a canceled or expired
+// ctx stops at once.
+func applicationReachabilities(
+	ctx context.Context,
+	cfg *config.Config,
+	plans []*applicationReachabilityPlan,
+	target string,
+	report *entities.InterimReport,
+	javaRuntime javaruntime.Config,
+	skipMatcher skip.SkipMatcher,
+	rulesManager *rules.Manager,
+) (*engine.DepScanResult, map[string]any, error) {
+	var primary *engine.DepScanResult
+	var details map[string]any
+	var firstErr error
+	resolvedAny := false
+	failed := []ecosystemSkip{}
+	for _, plan := range plans {
+		result, planDetails, err := applicationReachability(ctx, cfg, plan, target, report, javaRuntime, skipMatcher, rulesManager)
+		if err != nil {
+			if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return nil, nil, err
+			}
+			if firstErr == nil {
+				firstErr = err
+			}
+			failed = append(failed, failedEcosystem(plan.closure.Ecosystem, err))
+			continue
+		}
+		resolvedAny = resolvedAny || len(plan.closure.Resolved.Dependencies) > 0
+		report = result.Report
+		details = mergeDependencyPhaseDetails(details, planDetails)
+		if primary == nil {
+			primary = result
+			continue
+		}
+		primary.Report = report
+		primary.AdditionalEcosystems = append(primary.AdditionalEcosystems, result)
+	}
+	// An ecosystem with nothing pinned sends no request, so its success says
+	// nothing about the API: with every request that was sent failing, the
+	// phase fails as a scan of those ecosystems alone would.
+	if primary == nil || (firstErr != nil && !resolvedAny) {
+		return nil, nil, firstErr
+	}
+	slices.SortFunc(failed, func(a, b ecosystemSkip) int { return strings.Compare(a.Ecosystem, b.Ecosystem) })
+	details["ecosystems_skipped"] = failed
+	return primary, details, nil
+}
+
+// failedEcosystem is the ecosystems_skipped entry of an ecosystem whose
+// dependency scan failed with err, which it logs.
+func failedEcosystem(ecosystem string, err error) ecosystemSkip {
+	log.Warn().Err(err).Str("ecosystem", ecosystem).
+		Msg("The dependency scan of this ecosystem failed; its dependency findings are not reported, and the other ecosystems keep theirs")
+	entry := ecosystemSkip{Ecosystem: ecosystem, Reason: depSkipResolutionFailed}
+	if structured, ok := failure.As(err); ok {
+		entry.ErrorCode = string(structured.Code)
+	}
+	return entry
+}
+
+// ecosystemSkip is an entry of a completed dependencies phase's
+// ecosystems_skipped: an ecosystem the phase did not resolve, why, and for
+// a failure its failure code.
+type ecosystemSkip struct {
+	Ecosystem string `json:"ecosystem"`
+	Reason    string `json:"reason"`
+	ErrorCode string `json:"error_code,omitempty"`
 }
 
 // mergeDependencyPhaseDetails folds one ecosystem's dependencies phase
