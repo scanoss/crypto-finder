@@ -36,15 +36,15 @@
       "external_calls": 11
     },
     "node": {
-      "graph_algo_version": "graph-algo-node-13",
+      "graph_algo_version": "graph-algo-node-14",
       "sha256": "2045a71beb9098d4225ec95406dd42cbbfafd8ed6e52d5f1648507d4f19856d2",
       "functions": 9,
       "internal_edges": 7,
       "external_calls": 26
     },
     "python": {
-      "graph_algo_version": "graph-algo-py-40",
-      "sha256": "4df955e998ea3afebfd592620b89ede3753807331b95fb5142d43e1573b480ee",
+      "graph_algo_version": "graph-algo-py-41",
+      "sha256": "3eb0ac3d517e9446a8f452322ffae6a993e5f3a70cc8c1a43a62482c0613a84a",
       "functions": 53,
       "internal_edges": 48,
       "external_calls": 97
