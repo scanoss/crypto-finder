@@ -9,7 +9,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/scanoss/crypto-finder/pkg/conditioned"
+	"github.com/scanoss/reach/cryptoreach/conditioned"
 )
 
 const conditionedRulesYAML = `rules:

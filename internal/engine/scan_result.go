@@ -13,10 +13,11 @@ import (
 	"github.com/scanoss/reach/callgraph"
 	"github.com/scanoss/reach/purl"
 
+	"github.com/scanoss/reach/cryptoreach/conditioned"
+
 	"github.com/scanoss/crypto-finder/internal/dependency"
 	"github.com/scanoss/crypto-finder/internal/entities"
 	"github.com/scanoss/crypto-finder/internal/failure"
-	"github.com/scanoss/crypto-finder/pkg/conditioned"
 )
 
 // The call graph ecosystems LanguageEcosystem names besides Java, Python and

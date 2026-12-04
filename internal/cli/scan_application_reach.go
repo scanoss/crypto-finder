@@ -30,6 +30,8 @@ import (
 	"github.com/scanoss/reach/perf"
 	"github.com/scanoss/reach/skip"
 
+	pr "github.com/scanoss/reach/cryptoreach"
+
 	api "github.com/scanoss/crypto-finder/internal/api"
 	"github.com/scanoss/crypto-finder/internal/config"
 	"github.com/scanoss/crypto-finder/internal/dependency"
@@ -40,7 +42,6 @@ import (
 	scanutil "github.com/scanoss/crypto-finder/internal/scan"
 	"github.com/scanoss/crypto-finder/internal/scanner/cards"
 	"github.com/scanoss/crypto-finder/internal/utils"
-	pr "github.com/scanoss/crypto-finder/pkg/appreach"
 )
 
 const (

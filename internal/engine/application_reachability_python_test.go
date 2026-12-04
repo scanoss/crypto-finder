@@ -14,10 +14,11 @@ import (
 
 	gf "github.com/scanoss/reach/graphfrag"
 
+	appreach "github.com/scanoss/reach/cryptoreach"
+
 	apiclient "github.com/scanoss/crypto-finder/internal/api"
 	"github.com/scanoss/crypto-finder/internal/dependency"
 	"github.com/scanoss/crypto-finder/internal/entities"
-	"github.com/scanoss/crypto-finder/pkg/appreach"
 )
 
 // A Python lock resolves to the same project closure request a Java build

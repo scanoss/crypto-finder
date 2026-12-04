@@ -21,13 +21,14 @@ import (
 	"github.com/scanoss/reach/paramcondition"
 	"github.com/scanoss/reach/purl"
 
+	"github.com/scanoss/reach/cryptoreach/conditioned"
+
 	"github.com/scanoss/crypto-finder/internal/cryptokb"
 	"github.com/scanoss/crypto-finder/internal/dependency"
 	"github.com/scanoss/crypto-finder/internal/engine"
 	"github.com/scanoss/crypto-finder/internal/entities"
 	"github.com/scanoss/crypto-finder/internal/oid"
 	"github.com/scanoss/crypto-finder/internal/utils"
-	"github.com/scanoss/crypto-finder/pkg/conditioned"
 )
 
 const (

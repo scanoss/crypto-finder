@@ -40,4 +40,10 @@ var MovedEnginePackages = map[string]string{
 	"pkg/graphwalk":                     EngineModule + "/graphwalk",
 	"pkg/paramcondition":                EngineModule + "/paramcondition",
 	"pkg/purl":                          EngineModule + "/purl",
+	// The reachability API layer over reach's appreach moved to reach too, so
+	// that the API links no GPL code.
+	"pkg/appreach":    EngineModule + "/cryptoreach",
+	"pkg/conditioned": EngineModule + "/cryptoreach/conditioned",
+	"pkg/pqc":         EngineModule + "/cryptoreach/pqc",
+	"pkg/schema":      EngineModule + "/cryptoreach/schema",
 }
