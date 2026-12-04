@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-04
+### Added
+- A cards directory (`--cards-dir`, or a ruleset's `cards/`) may hand-card a C,
+  C++ or JavaScript/TypeScript rule with a `c:`, `cpp:` or `javascript:`
+  formula card. Version 1.0.5 refused such a card (`bad card <rule> ['c']`).
+### Changed
+- Node graphs move to `graph-algo-node-14` and Python graphs to
+  `graph-algo-py-41`: stored Node and Python graphs must be mined again. A
+  Node relative import naming no file at the tree's root (`./crypto` with no
+  `crypto.ts`) is no longer read as the `crypto` package. A Python call on a
+  module-level object, through attributes of a call's result on the same line
+  (`Client().chat.send()`), or on a field bound to a call chain's result is
+  now typed.
+- The embedded PQC dataset is `crypto-pqc-dataset` v1.5.0 (`pqc.dataset_version`
+  reads `1.5.0`). Its `pqc_status` classification is unchanged; the release adds
+  classification profiles that later versions can report.
+- Breaking for custom cards: a DSL hand card (`match:`, `constant:`,
+  `declaration:`, `store:`) on a Rust, C, C++ or JavaScript/TypeScript rule is
+  now a `load cards` error that stops the scan, instead of a card that
+  silently matched nothing. Published crypto-cards rulesets (v2.0.0, v2.0.1
+  and `main`) hold no such card.
+
 ## [1.0.5] - 2026-12-01
 ### Fixed
 - `scan --scan-dependencies` on a target with several dependency ecosystems
