@@ -88,8 +88,11 @@ go get github.com/scanoss/reach@latest
 gofmt -w -r '"github.com/scanoss/crypto-finder/pkg/graphwalk" -> "github.com/scanoss/reach/graphwalk"' .
 ```
 
-Packages that stay in crypto-finder: `pkg/appreach`, `pkg/schema`,
-`pkg/failure`, `pkg/conditioned`, `pkg/pqc`, `pkg/sbomcbom`.
+Packages that stay in crypto-finder: `pkg/failure`, `pkg/sbomcbom`.
+`pkg/appreach`, `pkg/schema`, `pkg/conditioned` and `pkg/pqc` stayed at 1.0
+and later moved to reach under MIT as `github.com/scanoss/reach/cryptoreach`
+and its subpackages `schema`, `conditioned` and `pqc`. Their paths here are
+deprecated aliases of reach's packages and will be removed.
 
 ## What did not change
 
