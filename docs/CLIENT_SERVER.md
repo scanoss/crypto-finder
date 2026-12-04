@@ -28,7 +28,7 @@ service at all.
 | Detection | `internal/scanner/cards`, reach `cardmatch` | Matches the ruleset against the call graph's call sites |
 | First-party reachability | `internal/scan` | Chains from the project's entry points to its own findings |
 | Dependency resolution | `internal/dependency` | Runs `mvn`, `gradle` or `cargo metadata` in the project; reads the other ecosystems' lock files and environments as files |
-| Offline analysis and stitch | `internal/offline`, `pkg/appreach` | With `--offline`, and for the dependencies the API has no data for ([OFFLINE.md](OFFLINE.md)) |
+| Offline analysis and stitch | `internal/offline`, reach's `cryptoreach` | With `--offline`, and for the dependencies the API has no data for ([OFFLINE.md](OFFLINE.md)) |
 | Reports | `internal/output`, `internal/converter` | Interim JSON, CycloneDX, callgraph and graph-fragment exports |
 
 ## What the SCANOSS API serves
@@ -51,7 +51,7 @@ The base URL is `https://api.scanoss.com` unless `--api-url`,
 `SCANOSS_API_URL` or the config file says otherwise. A plain-HTTP URL on a
 remote host needs `--allow-http`.
 
-The verdicts come from `pkg/appreach` (over reach's `appreach`), the same Go package the API runs
+The verdicts come from reach's `cryptoreach` (over its `appreach`), the same Go package the API runs
 for `/reachability/application` and `--offline` runs in process.
 
 ## What a dependency scan sends and receives
@@ -85,7 +85,7 @@ Field-by-field formats: [OUTPUT_FORMATS.md](OUTPUT_FORMATS.md) and
 | | Online (default) | `--offline` |
 |---|---|---|
 | Who analysed the dependencies | SCANOSS, ahead of time | The client, on first use; then cached |
-| Where the stitch runs | SCANOSS API | In process, same code (`pkg/appreach`) |
+| Where the stitch runs | SCANOSS API | In process, same code (reach's `cryptoreach`) |
 | Dependency coverage | Versions SCANOSS has analysed | Versions whose sources are on this machine ([OFFLINE.md](OFFLINE.md#what-it-does)) |
 | Network | SCANOSS API | The ruleset download unless `--no-remote-rules`; Maven repositories for missing sources JARs |
 | Versions SCANOSS has not analysed | Analysed locally by the offline fallback (off with `--no-offline-fallback`) | Analysed like the others |

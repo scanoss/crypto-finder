@@ -42,4 +42,3 @@ This feature has no drive in this version. The 0.54.0 drive (OpenGrep, non-Java 
 - `internal/scan/key_length*.go`
 - `internal/scan/supporting_calls.go`
 - `internal/scan/returned_object_lifecycle.go`
-- `pkg/appreach/findings_envelope.go`

@@ -43,4 +43,3 @@ This feature has no drive in this version. The 0.54.0 drive (OpenGrep, non-Java 
 - `internal/output/json.go`
 - `internal/output/writer.go`
 - `internal/output/factory.go`
-- `pkg/schema/**`

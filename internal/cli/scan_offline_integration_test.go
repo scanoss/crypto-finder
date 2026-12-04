@@ -17,10 +17,11 @@ import (
 	"github.com/scanoss/reach/graphfrag"
 	"github.com/scanoss/reach/javaruntime"
 
+	pr "github.com/scanoss/reach/cryptoreach"
+
 	"github.com/scanoss/crypto-finder/internal/dependency"
 	"github.com/scanoss/crypto-finder/internal/rules"
 	"github.com/scanoss/crypto-finder/internal/scanner/cards"
-	pr "github.com/scanoss/crypto-finder/pkg/appreach"
 )
 
 // The offline mode mines a dependency in process with what the miner's

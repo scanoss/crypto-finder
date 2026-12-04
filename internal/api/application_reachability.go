@@ -27,8 +27,8 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/scanoss/reach/graphfrag"
 
-	"github.com/scanoss/crypto-finder/pkg/conditioned"
-	"github.com/scanoss/crypto-finder/pkg/schema"
+	"github.com/scanoss/reach/cryptoreach/conditioned"
+	"github.com/scanoss/reach/cryptoreach/schema"
 )
 
 const (

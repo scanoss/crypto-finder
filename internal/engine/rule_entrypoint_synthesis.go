@@ -32,10 +32,11 @@ import (
 	"github.com/scanoss/reach/paramcondition"
 	"github.com/scanoss/reach/purl"
 
+	"github.com/scanoss/reach/cryptoreach/conditioned"
+
 	"github.com/scanoss/crypto-finder/internal/dependency"
 	"github.com/scanoss/crypto-finder/internal/entities"
 	"github.com/scanoss/crypto-finder/internal/rules"
-	"github.com/scanoss/crypto-finder/pkg/conditioned"
 )
 
 // SyntheticEntryPointRuleID labels findings produced by surfacing a library's
@@ -709,7 +710,7 @@ type RuleCryptoMetadata struct {
 }
 
 // ConditionedRules is the conditioned-rule catalog of the rules at rulePaths
-// that target ecosystem, in the form pkg/conditioned sends it: one rule per id
+// that target ecosystem, in the form reach/cryptoreach/conditioned sends it: one rule per id
 // and metadata, with every symbol it is indexed under.
 func ConditionedRules(rulePaths []string, ecosystem string) []conditioned.Rule {
 	byAPI := LoadRuleCryptoMetadata(rulePaths)

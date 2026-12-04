@@ -29,7 +29,7 @@ import (
 	"github.com/package-url/packageurl-go"
 	"github.com/rs/zerolog/log"
 
-	"github.com/scanoss/crypto-finder/pkg/schema"
+	"github.com/scanoss/reach/cryptoreach/schema"
 )
 
 const (

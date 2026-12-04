@@ -5,7 +5,7 @@ your consumer needs, then read its section.
 
 | File | Written by | Schema version today | Read it for |
 |---|---|---|---|
-| [Interim JSON](#interim-json-format) | `scan` (default), `scan --output`, `annotate --findings-output` | `1.9` (`pkg/schema`, `schemas/`) | Every finding with its metadata |
+| [Interim JSON](#interim-json-format) | `scan` (default), `scan --output`, `annotate --findings-output` | `1.9` (`cryptoreach/schema`, `schemas/`) | Every finding with its metadata |
 | [Call graph export](#call-graph-export) | `scan --export-callgraph` | `6.18` interned (`6.14` with `--export-callgraph-interned-frames=false`) | Call chains and a reachability verdict per finding |
 | [Graph fragment](#graph-fragment-export) | `scan --export-graph-fragment` | `graph-fragment-1.40` | The reusable structural graph, input of `annotate` |
 | [CycloneDX CBOM](#cyclonedx-cbom-format) | `scan --format cyclonedx`, `convert`, `cbom` | CycloneDX 1.7 | A standard inventory for other tools |
@@ -112,7 +112,7 @@ When the scan builds a call graph (`--export-callgraph`, `--export-graph-fragmen
 
 ### Public Go Contract
 
-Go consumers can import `github.com/scanoss/crypto-finder/pkg/schema` to read or write the interim report without importing implementation packages. `InterimFormatVersion` is currently `"1.9"`.
+Go consumers can import `github.com/scanoss/reach/cryptoreach/schema` to read or write the interim report without importing implementation packages. `InterimFormatVersion` is currently `"1.9"`.
 
 The report always emits `version`, `tool`, and `findings`. `rules` is a value field and currently emits as `{}` when empty. The top-level `rules` block names the ruleset a scan used (`source`, `name`, `version`, `checksum_sha256`); for a remote ruleset, `checksum_sha256` identifies the ruleset release, and the block also carries `lease` with `expires_at` and `signing_key_id` (v1.9+) (see [Remote rulesets](REMOTE_RULESETS.md)); every other report omits `lease`. Findings always emit `file_path`, `language`, and `cryptographic_assets`. Assets always emit `start_line`, `end_line`, `match`, `rules`, `status`, and `metadata`; `start_col`, `end_col`, `parameter_conditions`, `conditioned_value`, `terminal_start_col`, `terminal_end_col`, `oid`, `finding_id`, `occurrence_key`, `source`, `dependency_info`, and direct `purl` are omitted when empty. Rules always emit `id`, `message`, and `severity`; `version` is omitted when empty. Dependency metadata always emits `module` and `version` when present.
 
@@ -503,7 +503,7 @@ reconstruct a full findings.json entry for the matched crypto call:
 
 Because a 1.3+ fragment carries per-call data flow, full crypto-annotation,
 supporting-call, and entrypoint metadata, `reach/graphfrag` (the callgraph) and
-`pkg/appreach` (the findings envelope) can render a stitched `Result` into
+reach's `cryptoreach` (the findings envelope) can render a stitched `Result` into
 the same two artifacts a live `--scan-dependencies` run produces:
 
 - **`Result.ToCallgraphExport(root, meta)`** — renders the stitched result into

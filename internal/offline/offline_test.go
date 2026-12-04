@@ -17,8 +17,8 @@ import (
 
 	gf "github.com/scanoss/reach/graphfrag"
 
-	pr "github.com/scanoss/crypto-finder/pkg/appreach"
-	"github.com/scanoss/crypto-finder/pkg/schema"
+	pr "github.com/scanoss/reach/cryptoreach"
+	"github.com/scanoss/reach/cryptoreach/schema"
 )
 
 // fakeMiner mines a one-function component whose report holds one asset,

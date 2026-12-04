@@ -17,8 +17,9 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/scanoss/reach/purl"
 
+	appreach "github.com/scanoss/reach/cryptoreach"
+
 	"github.com/scanoss/crypto-finder/internal/utils"
-	"github.com/scanoss/crypto-finder/pkg/appreach"
 )
 
 // An installed environment is read from its files, never by running pip or

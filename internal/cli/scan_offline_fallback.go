@@ -14,11 +14,12 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/scanoss/reach/perf"
 
+	pr "github.com/scanoss/reach/cryptoreach"
+
 	api "github.com/scanoss/crypto-finder/internal/api"
 	"github.com/scanoss/crypto-finder/internal/engine"
 	"github.com/scanoss/crypto-finder/internal/failure"
 	"github.com/scanoss/crypto-finder/internal/utils"
-	pr "github.com/scanoss/crypto-finder/pkg/appreach"
 )
 
 // The offline fallback: an online dependency scan answers locally, with the

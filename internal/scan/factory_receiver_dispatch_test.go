@@ -13,10 +13,11 @@ import (
 	"github.com/scanoss/reach/callgraph"
 	"github.com/scanoss/reach/graphfrag"
 
+	appreach "github.com/scanoss/reach/cryptoreach"
+
 	"github.com/scanoss/crypto-finder/internal/engine"
 	"github.com/scanoss/crypto-finder/internal/entities"
 	"github.com/scanoss/crypto-finder/internal/oid"
-	"github.com/scanoss/crypto-finder/pkg/appreach"
 )
 
 // hasherLibrary is a Java dependency with one interface, two implementations

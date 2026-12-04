@@ -2,7 +2,7 @@
 
 `scan --scan-dependencies --offline` decides dependency reachability on your
 machine instead of asking the SCANOSS API. The answer has the same shape and
-comes from the same code (`pkg/appreach`); only who mines the
+comes from the same code (reach's `cryptoreach`); only who mines the
 dependencies, and where the stitch runs, changes. The first run is slow
 because it mines every dependency; later runs read the cache.
 
@@ -99,7 +99,7 @@ cross a dependency now answered locally, keeps that verdict.
    API answers for. Several dependencies run
    at once, largest first, within the memory budget.
 4. **Caches** each mined dependency.
-5. **Stitches** the closure in process with `pkg/appreach` and merges the
+5. **Stitches** the closure in process with reach's `cryptoreach` and merges the
    answer into the report.
 
 Where the sources come from:

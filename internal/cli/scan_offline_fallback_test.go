@@ -18,9 +18,10 @@ import (
 
 	gf "github.com/scanoss/reach/graphfrag"
 
+	pr "github.com/scanoss/reach/cryptoreach"
+
 	api "github.com/scanoss/crypto-finder/internal/api"
 	"github.com/scanoss/crypto-finder/internal/engine"
-	pr "github.com/scanoss/crypto-finder/pkg/appreach"
 )
 
 const (

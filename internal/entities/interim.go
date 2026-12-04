@@ -17,7 +17,7 @@
 // Package entities defines implementation-only scanner input structures.
 package entities
 
-import "github.com/scanoss/crypto-finder/pkg/schema"
+import "github.com/scanoss/reach/cryptoreach/schema"
 
 // InterimFormatVersion is the current version of the interim report schema.
 const InterimFormatVersion = schema.InterimFormatVersion

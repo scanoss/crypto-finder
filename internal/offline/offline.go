@@ -8,7 +8,7 @@
 // exporting its graph fragment and findings report; a Python distribution
 // from the files its environment installed), kept in a local
 // content-addressed cache, and loaded as the API loads a stored component.
-// The caller then runs pkg/appreach over them, the code the API runs.
+// The caller then runs reach/cryptoreach over them, the code the API runs.
 package offline
 
 import (
@@ -27,8 +27,9 @@ import (
 	"github.com/rs/zerolog/log"
 	gf "github.com/scanoss/reach/graphfrag"
 
+	pr "github.com/scanoss/reach/cryptoreach"
+
 	"github.com/scanoss/crypto-finder/internal/utils"
-	pr "github.com/scanoss/crypto-finder/pkg/appreach"
 )
 
 // Dependency is one pinned dependency of the closure.

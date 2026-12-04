@@ -28,6 +28,8 @@ import (
 	"github.com/scanoss/reach/purl"
 	"github.com/scanoss/reach/skip"
 
+	pr "github.com/scanoss/reach/cryptoreach"
+
 	api "github.com/scanoss/crypto-finder/internal/api"
 	"github.com/scanoss/crypto-finder/internal/dependency"
 	"github.com/scanoss/crypto-finder/internal/engine"
@@ -41,7 +43,6 @@ import (
 	"github.com/scanoss/crypto-finder/internal/scanner"
 	"github.com/scanoss/crypto-finder/internal/scanner/cards"
 	"github.com/scanoss/crypto-finder/internal/utils"
-	pr "github.com/scanoss/crypto-finder/pkg/appreach"
 )
 
 // Offline mode is the same dependency scan without the SCANOSS API: the
@@ -49,7 +50,7 @@ import (
 // of the closure from its Maven sources JAR the way the miner mines a
 // component (mineComponent: the scan's own pipeline, in process, typed by the
 // dependency's own closure), keeps the result in a local cache, and runs
-// pkg/appreach over the closure, the code the API's
+// reach/cryptoreach over the closure, the code the API's
 // /reachability/application runs. The answer is the API's answer.
 
 var (
