@@ -105,12 +105,13 @@ func (m *Manager) persistLeasedRuleset(name, version, targetPath string, bundle 
 	if err != nil {
 		return err
 	}
-	return m.storeLeased(name, targetPath, bundle, manifest.Lease, l, int64(m.getTTL(version).Seconds()))
+	return m.storeLeased(name, targetPath, bundle, manifest.Lease, l, int64(m.getTTL(version).Seconds()), manifest.MinCryptoFinder)
 }
 
 // storeLeased writes bundle.enc, lease.json and .cache-meta.json to
-// targetPath, replacing what was there.
-func (m *Manager) storeLeased(name, targetPath string, bundle, leaseJSON []byte, l ruleset.Lease, ttlSeconds int64) error {
+// targetPath, replacing what was there. minCryptoFinder is the release's
+// min_crypto_finder, empty when the API named none.
+func (m *Manager) storeLeased(name, targetPath string, bundle, leaseJSON []byte, l ruleset.Lease, ttlSeconds int64, minCryptoFinder string) error {
 	sealed, err := ruleset.Seal(m.apiKey(), name, bundle)
 	if err != nil {
 		return fmt.Errorf("cache: encrypt ruleset %s: %w", name, err)
@@ -126,6 +127,7 @@ func (m *Manager) storeLeased(name, targetPath string, bundle, leaseJSON []byte,
 	// carries: the same for every tenant, unlike the personalised bundle's.
 	metadata := NewMetadata(name, l.Version, l.PayloadSHA, ttlSeconds)
 	metadata.ExpiresAt = l.ExpiresAt
+	metadata.MinCryptoFinder = minCryptoFinder
 	metadata.Languages = recordLanguages(name, l.Version, func() ([]string, error) { return bundleLanguages(bundle) })
 	err = os.WriteFile(filepath.Join(tempPath, bundleFileName), sealed, 0o600)
 	if err == nil {

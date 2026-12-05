@@ -222,7 +222,7 @@ func TestLeased_ExpiredLeaseIsNotUsedAsStaleCache(t *testing.T) {
 	m := newLeasedManager(t, "http://127.0.0.1:1") // unreachable API
 	m.apiClient = api.NewClientWithHTTPClient("http://127.0.0.1:1", testAPIKey, &http.Client{Timeout: time.Second}).WithRetryDelay(time.Millisecond)
 	path := m.getRulesetCachePath("dca", "latest")
-	if err := m.storeLeased("dca", path, expired.Bundle, expired.LeaseJSON, expired.Lease, 1); err != nil {
+	if err := m.storeLeased("dca", path, expired.Bundle, expired.LeaseJSON, expired.Lease, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -394,7 +394,7 @@ func TestLeased_FreshnessCheckDownloadsOnlyOnChange(t *testing.T) {
 	// Same release but the lease expires within the refresh window: renewed.
 	soon := rulesettest.Issue(t, signer, "dca", "v1.42.0", testRules, time.Now().Add(2*24*time.Hour))
 	srv.Set(soon)
-	if err := m.storeLeased("dca", path, soon.Bundle, soon.LeaseJSON, soon.Lease, 1); err != nil {
+	if err := m.storeLeased("dca", path, soon.Bundle, soon.LeaseJSON, soon.Lease, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	expireTTL()

@@ -201,6 +201,32 @@ func TestClient_DownloadRuleset_Success(t *testing.T) {
 	if manifest.ChecksumSHA256 != "abc123" {
 		t.Errorf("Expected manifest.ChecksumSHA256 'abc123', got '%s'", manifest.ChecksumSHA256)
 	}
+	if manifest.MinCryptoFinder != "" {
+		t.Errorf("manifest.MinCryptoFinder = %q without the header, want empty", manifest.MinCryptoFinder)
+	}
+}
+
+// The optional min_crypto_finder header lands in the manifest.
+func TestClient_DownloadRuleset_MinCryptoFinder(t *testing.T) {
+	t.Parallel()
+
+	client := newTestClient(t, "test-key", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("scanoss-ruleset-name", "dca")
+		w.Header().Set("scanoss-ruleset-version", "v1.0.0")
+		w.Header().Set("x-checksum-sha256", "abc123")
+		w.Header().Set("scanoss-ruleset-created-at", "2024-01-01T00:00:00Z")
+		w.Header().Set("scanoss-ruleset-lease", testLeaseHeader)
+		w.Header().Set("scanoss-ruleset-min-crypto-finder", " 1.1.0 ")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("bundle"))
+	})
+	_, manifest, err := client.DownloadRuleset(context.Background(), "dca", "v1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manifest.MinCryptoFinder != "1.1.0" {
+		t.Errorf("manifest.MinCryptoFinder = %q, want 1.1.0", manifest.MinCryptoFinder)
+	}
 }
 
 func TestClient_DownloadRuleset_404NotFound(t *testing.T) {

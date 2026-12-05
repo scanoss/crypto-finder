@@ -145,6 +145,9 @@ func (r rule) names(lang Language) bool {
 // catalog is loaded once per command and shared by every scanner instance.
 type catalog struct {
 	assets *cardmatch.Assets
+	// skipped is how many cards the ruleset holds that the matcher could
+	// not read and left out.
+	skipped int
 }
 
 // Scanner is the cards detector.
@@ -273,14 +276,28 @@ func loadCatalog(opts Options, root string) (*catalog, error) {
 	if opts.CardsDir != "" {
 		cardsDir = opts.CardsDir
 	}
-	assets, err := cardmatch.Load(opts.IndexPath, cardsDir, rulesDir, MatcherOptions())
+	// A card this crypto-finder cannot read (a card kind added after its
+	// release, a malformed card) is left out with a warning; the rest of
+	// the language still scans.
+	matcherOpts := MatcherOptions()
+	matcherOpts.SkipBadCards = true
+	assets, err := cardmatch.Load(opts.IndexPath, cardsDir, rulesDir, matcherOpts)
 	if err != nil {
 		return nil, fmt.Errorf("load cards: %w", err)
 	}
 	if err := cardmatch.SaveMemo(); err != nil {
 		log.Debug().Err(err).Msg("Failed to save the parsed card files for the next scan")
 	}
-	return &catalog{assets: assets}, nil
+	skipped := assets.Skipped()
+	for _, card := range skipped {
+		log.Warn().
+			Str("language", opts.language()).
+			Str("rule", card.Rule).
+			Str("file", card.File).
+			Str("reason", card.Reason).
+			Msg("Skipping a card this crypto-finder cannot read; its rule is not looked for. A newer crypto-finder may read it")
+	}
+	return &catalog{assets: assets, skipped: len(skipped)}, nil
 }
 
 // ruleMetadata reads the rules a finding is reported under from the rule
@@ -442,30 +459,36 @@ func (s *Scanner) Scan(_ context.Context, target string, rulePaths []string, too
 	if err != nil {
 		return nil, err
 	}
-	results, err := s.match(target, root, s.opts, ruleInfo)
+	used := map[*catalog]bool{}
+	results, err := s.match(target, root, s.opts, ruleInfo, used)
 	if err != nil {
 		return nil, err
 	}
 	for _, also := range s.opts.Also {
 		opts := s.opts
 		opts.Language, opts.Fragment, opts.Also = also.Language, also.Fragment, nil
-		more, err := s.match(target, root, opts, ruleInfo)
+		more, err := s.match(target, root, opts, ruleInfo, used)
 		if err != nil {
 			return nil, err
 		}
 		results = append(results, more...)
 	}
 	sortResults(results)
-	return transformToInterimReport(results, toolInfo, target, rulePaths, s.disableDedup), nil
+	report := transformToInterimReport(results, toolInfo, target, rulePaths, s.disableDedup)
+	for c := range used {
+		report.Rules.SkippedCards += c.skipped
+	}
+	return report, nil
 }
 
 // match builds target's call sites in opts' language and matches that
-// language's cards against them.
-func (s *Scanner) match(target, root string, opts Options, ruleInfo map[string]rule) ([]detection, error) {
+// language's cards against them. It adds the catalogs it matched to used.
+func (s *Scanner) match(target, root string, opts Options, ruleInfo map[string]rule, used map[*catalog]bool) ([]detection, error) {
 	primary, err := s.catalogs.get(opts, root)
 	if err != nil {
 		return nil, err
 	}
+	used[primary] = true
 	// The catalogs of the languages whose rules also apply (a C++ scan
 	// also matches the C rules).
 	lang, _ := ForName(opts.language())
@@ -478,6 +501,7 @@ func (s *Scanner) match(target, root string, opts Options, ruleInfo map[string]r
 			return nil, err
 		}
 		shared = append(shared, c)
+		used[c] = true
 	}
 	fragmentSpan := perf.StartQuiet("cards.fragment")
 	fragment, err := opts.Fragment(target)

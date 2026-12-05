@@ -27,6 +27,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -34,6 +35,7 @@ import (
 
 	api "github.com/scanoss/crypto-finder/internal/api"
 	"github.com/scanoss/crypto-finder/internal/config"
+	cfversion "github.com/scanoss/crypto-finder/internal/version"
 )
 
 const (
@@ -49,6 +51,13 @@ type Manager struct {
 	noCache          bool
 	strictMode       bool
 	maxStaleCacheAge time.Duration
+
+	// runningVersion is this crypto-finder's version, compared with a
+	// ruleset's min_crypto_finder; cfversion.Version unless a test sets it.
+	runningVersion string
+	// warnedMin holds the rulesets already warned to need a newer
+	// crypto-finder, so the warning shows once per run.
+	warnedMin sync.Map
 }
 
 // NewManager creates a new cache manager.
@@ -64,6 +73,7 @@ func NewManager(apiClient *api.Client) (*Manager, error) {
 		noCache:          false,
 		strictMode:       false,
 		maxStaleCacheAge: config.DefaultMaxStaleCacheAge,
+		runningVersion:   cfversion.Version,
 	}, nil
 }
 
@@ -92,6 +102,14 @@ func (m *Manager) SetMaxStaleCacheAge(maxAge time.Duration) {
 // If the ruleset is not cached or expired, it downloads it first.
 // If noCache is enabled, it always downloads a fresh copy and updates the cache.
 func (m *Manager) GetRulesetPath(ctx context.Context, name, version string) (string, error) {
+	path, err := m.getRulesetPath(ctx, name, version)
+	if err == nil {
+		m.warnIfNewerNeeded(path, name)
+	}
+	return path, err
+}
+
+func (m *Manager) getRulesetPath(ctx context.Context, name, version string) (string, error) {
 	rulesetPath := m.getRulesetCachePath(name, version)
 	metadataPath := filepath.Join(rulesetPath, metadataFileName)
 

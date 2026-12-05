@@ -1,6 +1,7 @@
 package cards
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -8,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 	"github.com/scanoss/reach/graphfrag"
 
 	"github.com/scanoss/crypto-finder/internal/entities"
@@ -227,24 +230,80 @@ func cipherFragment() graphfrag.GraphFragmentExport {
 
 // A release's card files are rules.cards (YAML under a name crypto-finder
 // releases without the cards scanner do not pass to OpenGrep); the scanner
-// reads them, so a card for a rule the ruleset lacks is an error.
+// reads them, so a card for a rule the ruleset lacks is skipped and counted,
+// and the compiled rule still reports.
 func TestScanReadsRulesCardsFiles(t *testing.T) {
-	scan := func(cardsFile string) error {
+	scan := func(cardsFile string) *entities.InterimReport {
 		release := t.TempDir()
 		writeFile(t, filepath.Join(release, "semgrep-rules", "java", "x", "rules.yaml"), testCipherRule)
 		writeFile(t, filepath.Join(release, "cards", "java", "x", cardsFile), "cards:\n- rule: java.x.unknown\n  match: {method: foo}\n")
 		fragment := cipherFragment()
-		_, err := NewScannerFactory(Options{
+		report, err := NewScannerFactory(Options{
 			Fragment: func(string) (graphfrag.GraphFragmentExport, error) { return fragment, nil },
 			Ruleset:  func() ([]string, error) { return []string{release}, nil },
 		})().Scan(t.Context(), t.TempDir(), []string{filepath.Join(release, "semgrep-rules")}, entities.ToolInfo{})
-		return err
+		if err != nil {
+			t.Fatalf("%s: %v", cardsFile, err)
+		}
+		return report
 	}
-	if err := scan("rules.cards"); err == nil || !strings.Contains(err.Error(), "java.x.unknown") {
-		t.Errorf("rules.cards with an unknown rule: err = %v, want the bad card", err)
+	if r := scan("rules.cards"); r.Rules.SkippedCards != 1 || len(r.Findings) != 1 {
+		t.Errorf("rules.cards with an unknown rule: skipped %d, findings %d, want 1 and 1", r.Rules.SkippedCards, len(r.Findings))
 	}
-	if err := scan("rules.txt"); err != nil {
-		t.Errorf("rules.txt is not a card file: err = %v", err)
+	if r := scan("rules.txt"); r.Rules.SkippedCards != 0 {
+		t.Errorf("rules.txt is not a card file: skipped %d", r.Rules.SkippedCards)
+	}
+}
+
+// A card this crypto-finder cannot read (a card kind it does not know, a
+// malformed card) is skipped with one warning per card and
+// counted in the report's rules info; the good cards next to it still scan.
+func TestScanSkipsUnreadableCards(t *testing.T) {
+	release := t.TempDir()
+	writeFile(t, filepath.Join(release, "cards", "java", "good", "rules.cards"), `format: scanoss-cards/3
+rules:
+  java.test.cipher-aes:
+    severity: "INFO"
+    message: "AES cipher"
+    crypto: {assetType: "algorithm", algorithmFamily: "AES"}
+cards:
+- rule: java.test.cipher-aes
+  match: {call: javax.crypto.Cipher.getInstance}
+`)
+	writeFile(t, filepath.Join(release, "cards", "java", "future", "rules.cards"), `format: scanoss-cards/3
+rules:
+  java.test.future:
+    severity: "INFO"
+    message: "Future"
+    crypto: {assetType: "algorithm"}
+cards:
+- rule: java.test.future
+  quantum: {pattern: example_f()}
+`)
+	writeFile(t, filepath.Join(release, "cards", "java", "broken", "rules.cards"), "format: scanoss-cards/3\ncards:\n- just a string\n")
+
+	var logs bytes.Buffer
+	saved := log.Logger
+	log.Logger = zerolog.New(&logs)
+	t.Cleanup(func() { log.Logger = saved })
+
+	report, err := NewScannerFactory(Options{
+		Fragment: func(string) (graphfrag.GraphFragmentExport, error) { return cipherFragment(), nil },
+		Ruleset:  func() ([]string, error) { return []string{release}, nil },
+	})().Scan(t.Context(), t.TempDir(), []string{filepath.Join(release, "cards", "java")}, entities.ToolInfo{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Findings) != 1 || report.Findings[0].CryptographicAssets[0].Rules[0].ID != "good.java.test.cipher-aes" {
+		t.Errorf("findings = %+v, want the good card's", report.Findings)
+	}
+	if report.Rules.SkippedCards != 2 {
+		t.Errorf("skipped cards = %d, want 2", report.Rules.SkippedCards)
+	}
+	out := logs.String()
+	if strings.Count(out, "Skipping a card") != 2 || !strings.Contains(out, `"rule":"java.test.future"`) ||
+		!strings.Contains(out, `"file":"java/future/rules.cards"`) || !strings.Contains(out, `"file":"java/broken/rules.cards"`) {
+		t.Errorf("warnings = %s", out)
 	}
 }
 
