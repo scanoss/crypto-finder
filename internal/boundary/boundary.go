@@ -35,9 +35,13 @@ var MovedEnginePackages = map[string]string{
 	"internal/parsememo":                EngineModule + "/parsememo",
 	"internal/perf":                     EngineModule + "/perf",
 	"internal/skip":                     EngineModule + "/skip",
+	"pkg/appreach":                      EngineModule + "/cryptoreach",
+	"pkg/conditioned":                   EngineModule + "/cryptoreach/conditioned",
 	"pkg/graphfrag":                     EngineModule + "/graphfrag",
 	"pkg/graphfrag/equiv":               EngineModule + "/graphfrag/equiv",
 	"pkg/graphwalk":                     EngineModule + "/graphwalk",
 	"pkg/paramcondition":                EngineModule + "/paramcondition",
+	"pkg/pqc":                           EngineModule + "/cryptoreach/pqc",
 	"pkg/purl":                          EngineModule + "/purl",
+	"pkg/schema":                        EngineModule + "/cryptoreach/schema",
 }
