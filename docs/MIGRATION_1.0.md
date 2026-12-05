@@ -80,7 +80,7 @@ the same identifiers. Change the import path; the code stays the same.
 | `github.com/scanoss/crypto-finder/pkg/graphwalk` | `github.com/scanoss/reach/graphwalk` |
 | `github.com/scanoss/crypto-finder/pkg/paramcondition` | `github.com/scanoss/reach/paramcondition` |
 | `github.com/scanoss/crypto-finder/pkg/purl` | `github.com/scanoss/reach/purl` |
-| `pkg/graphfrag`: `ToFindingsEnvelope`, `FindingsEnvelope`, `FindingFile`, `FindingAsset`, `FindingsSchemaVersion` | `github.com/scanoss/crypto-finder/pkg/appreach` |
+| `pkg/graphfrag`: `ToFindingsEnvelope`, `FindingsEnvelope`, `FindingFile`, `FindingAsset`, `FindingsSchemaVersion` | `github.com/scanoss/reach/cryptoreach` |
 
 ```bash
 go get github.com/scanoss/reach@latest
@@ -91,8 +91,8 @@ gofmt -w -r '"github.com/scanoss/crypto-finder/pkg/graphwalk" -> "github.com/sca
 Packages that stay in crypto-finder: `pkg/failure`, `pkg/sbomcbom`.
 `pkg/appreach`, `pkg/schema`, `pkg/conditioned` and `pkg/pqc` stayed at 1.0
 and later moved to reach under MIT as `github.com/scanoss/reach/cryptoreach`
-and its subpackages `schema`, `conditioned` and `pqc`. Their paths here are
-deprecated aliases of reach's packages and will be removed.
+and its subpackages `schema`, `conditioned` and `pqc`. Release 1.1.1 kept
+their old paths as deprecated aliases; the release after it removed them.
 
 ## What did not change
 

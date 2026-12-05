@@ -73,7 +73,7 @@ var riskFloors = []riskFloor{
 	{riskHigh, "release packaging", regexp.MustCompile(`^(\.goreleaser|Dockerfile\.goreleaser|scripts/relprep/)`)},
 	{riskMedium, "a dependency", regexp.MustCompile(`(^|/)go\.(mod|sum)$`)},
 	{riskMedium, "an output contract other tools read", regexp.MustCompile(
-		`^(schemas/|pkg/schema/|pkg/failure/|pkg/appreach/)`)},
+		`^(schemas/|pkg/failure/)`)},
 	{riskMedium, "a CI check's configuration", regexp.MustCompile(`^(\.golangci\.yml|\.golangci-lint-version|\.testcoverage\.yml)$`)},
 }
 

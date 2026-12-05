@@ -85,7 +85,7 @@ cmd/crypto-finder/main.go  (calls only cli.Execute())
 - [ ] `entities/` imports no `internal/` package (it aliases the public contract in `cryptoreach/schema`) — it is the innermost layer. Adding an internal import here breaks the architecture.
 - [ ] New scanning logic goes through `engine.Orchestrator`, not directly in `cli/` commands.
 - [ ] `cli/` commands only: validate input, wire dependencies, call `engine/` or `scan/`, handle output. No business logic in Cobra command functions.
-- [ ] Public Go API lives only in `pkg/` (`failure`, `sbomcbom`), and a change to it is a contract change. Everything else stays under `internal/`. The interim report and reachability API contracts live in reach's `cryptoreach` and reach this repo through the reach bump in `go.mod`. `pkg/appreach`, `pkg/conditioned`, `pkg/pqc` and `pkg/schema` are generated, deprecated aliases of it: change them only by regenerating.
+- [ ] Public Go API lives only in `pkg/` (`failure`, `sbomcbom`), and a change to it is a contract change. Everything else stays under `internal/`. The interim report and reachability API contracts live in reach's `cryptoreach` and reach this repo through the reach bump in `go.mod`.
 - [ ] Engine code (call graph, parsers, contracts loader, stitcher) goes to [scanoss/reach](https://github.com/scanoss/reach); `go test ./internal/boundary` fails if an engine package reappears here.
 - [ ] New packages include a package-level doc comment explaining their responsibility.
 
