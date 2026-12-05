@@ -725,3 +725,26 @@ func TestOrchestrator_Scan_ReportsFilesCutShortByScannerLimits(t *testing.T) {
 		})
 	}
 }
+
+// The ruleset stamp keeps the count of cards the scanner skipped.
+func TestOrchestrator_Scan_KeepsSkippedCards(t *testing.T) {
+	t.Parallel()
+
+	detector := &mockDetector{detectFunc: func(_ string) ([]string, error) { return []string{"java"}, nil }}
+	rulesManager := rules.NewManager(&mockRuleSource{loadFunc: func() ([]string, error) { return []string{"/rules/java.yaml"}, nil }})
+	mockScan := &mockScanner{
+		scanFunc: func(_ context.Context, _ string, _ []string, toolInfo entities.ToolInfo) (*entities.InterimReport, error) {
+			return &entities.InterimReport{Version: "1.0", Tool: toolInfo, Rules: entities.RulesInfo{SkippedCards: 3}}, nil
+		},
+	}
+	registry := scanner.NewRegistry()
+	registry.Register("test-scanner", mockScan)
+
+	report, err := NewOrchestrator(detector, rulesManager, registry).Scan(context.Background(), ScanOptions{Target: "/code", ScannerName: "test-scanner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Rules.SkippedCards != 3 {
+		t.Errorf("rules.skipped_cards = %d, want 3", report.Rules.SkippedCards)
+	}
+}

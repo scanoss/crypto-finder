@@ -213,7 +213,10 @@ func (o *Orchestrator) finishScan(report *entities.InterimReport, languages []st
 	// sources lift it from .cache-meta.json, local sources compute a content
 	// fingerprint, MultiSource picks the first non-empty. An empty RulesInfo
 	// is acceptable (ad-hoc local files with no metadata).
+	// The scanner counts the cards it could not read.
+	skippedCards := report.Rules.SkippedCards
 	report.Rules = o.rulesManager.Info()
+	report.Rules.SkippedCards = skippedCards
 
 	enrichedReport, processErr := o.processor.Process(report, languages, target)
 	if processErr != nil {

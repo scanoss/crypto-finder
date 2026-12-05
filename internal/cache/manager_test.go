@@ -64,7 +64,7 @@ func seedCache(t *testing.T, m *Manager, age time.Duration) string {
 	signer := rulesettest.NewSigner(t, "test-key-1", true)
 	issued := rulesettest.Issue(t, signer, "dca", "v1.40.0", testRules, time.Now().Add(60*24*time.Hour))
 	path := m.getRulesetCachePath("dca", "latest")
-	if err := m.storeLeased("dca", path, issued.Bundle, issued.LeaseJSON, issued.Lease, int64(time.Hour.Seconds())); err != nil {
+	if err := m.storeLeased("dca", path, issued.Bundle, issued.LeaseJSON, issued.Lease, int64(time.Hour.Seconds()), ""); err != nil {
 		t.Fatal(err)
 	}
 	if age > 0 {

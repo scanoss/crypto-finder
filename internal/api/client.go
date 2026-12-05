@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -48,6 +49,9 @@ const (
 	headerChecksumSHA256   = "x-checksum-sha256"
 	headerRulesetCreatedAt = "scanoss-ruleset-created-at"
 	headerRulesetLease     = "scanoss-ruleset-lease"
+	// headerRulesetMinCryptoFinder is the optional min_crypto_finder of
+	// the release's manifest: the oldest crypto-finder that reads it.
+	headerRulesetMinCryptoFinder = "scanoss-ruleset-min-crypto-finder"
 )
 
 // Manifest describes a downloaded ruleset bundle, read from the response
@@ -60,6 +64,11 @@ type Manifest struct {
 
 	// Lease is the signed lease JSON the server sent with the bundle.
 	Lease []byte
+
+	// MinCryptoFinder is the oldest crypto-finder version that reads every
+	// card of the release (the manifest's min_crypto_finder, a semver with
+	// no "v"); empty when the API names none.
+	MinCryptoFinder string
 }
 
 // Client is an HTTP client for the SCANOSS REST API.
@@ -323,10 +332,11 @@ func (c *Client) manifestFromHeaders(headers http.Header) (*Manifest, error) {
 	}
 
 	return &Manifest{
-		Name:           name,
-		Version:        version,
-		ChecksumSHA256: checksum,
-		CreatedAt:      createdAt,
+		Name:            name,
+		Version:         version,
+		ChecksumSHA256:  checksum,
+		CreatedAt:       createdAt,
+		MinCryptoFinder: strings.TrimSpace(c.getHeaderValue(headers, headerRulesetMinCryptoFinder)),
 	}, nil
 }
 

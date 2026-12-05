@@ -48,6 +48,11 @@ type Metadata struct {
 	// stored encrypted, so this is the only way to learn them without
 	// decrypting it.
 	Languages []string `json:"languages,omitempty"`
+
+	// MinCryptoFinder is the oldest crypto-finder that reads every card of
+	// the ruleset, as the API reported it with the download; empty when it
+	// named none.
+	MinCryptoFinder string `json:"min_crypto_finder,omitempty"`
 }
 
 // freshSince is when the cache was last known to be current.

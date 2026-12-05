@@ -65,6 +65,9 @@ type Issued struct {
 	LeaseJSON []byte // the lease envelope sent in the SCANOSS-Ruleset-Lease header
 	Lease     ruleset.Lease
 	Release   ruleset.Release
+	// MinCryptoFinder, when set, is sent in the
+	// SCANOSS-Ruleset-Min-Crypto-Finder header of the download.
+	MinCryptoFinder string
 }
 
 // Issue builds a bundle of name@version holding files (path -> content) and
@@ -188,6 +191,9 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	h.Set("SCANOSS-Ruleset-Created-At", i.Release.CreatedAt.Format(time.RFC3339))
 	h.Set("X-Checksum-SHA256", ruleset.SHA256Hex(i.Bundle))
 	h.Set("SCANOSS-Ruleset-Lease", base64.StdEncoding.EncodeToString(i.LeaseJSON))
+	if i.MinCryptoFinder != "" {
+		h.Set("SCANOSS-Ruleset-Min-Crypto-Finder", i.MinCryptoFinder)
+	}
 	// #nosec G705 -- a test server writing the gzip bundle it was given, not HTML.
 	if _, err := w.Write(i.Bundle); err != nil {
 		return

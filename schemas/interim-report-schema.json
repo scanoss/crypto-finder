@@ -11,10 +11,11 @@
   ],
   "properties": {
     "version": {
-      "const": "1.9",
+      "const": "1.10",
       "type": "string",
-      "description": "Version of the interim report schema (e.g., \"1.9\")",
+      "description": "Version of the interim report schema (e.g., \"1.10\")",
       "examples": [
+        "1.10",
         "1.9",
         "1.8",
         "1.7",
@@ -408,6 +409,11 @@
             "signing_key_id"
           ],
           "additionalProperties": false
+        },
+        "skipped_cards": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many cards of the ruleset the scan could not read and left out (a card kind newer than the scanner, a malformed card); the rules they carry were not looked for (v1.10+). Absent when none."
         }
       },
       "additionalProperties": false
