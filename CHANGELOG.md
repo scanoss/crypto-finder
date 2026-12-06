@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Changed
+- Linked reach v0.48.0, which widens framework entry-point coverage, so more
+  call chains start at a route, handler, command or hook instead of at an
+  uncalled function:
+  - Python: Django management commands, template tags, checks, admin, forms
+    and AppConfig; aiohttp routes; graphene resolvers; pydantic validators;
+    SQLAlchemy event listeners; Alembic migration `upgrade`/`downgrade`;
+    nested flat projects such as `backend/app`
+  - Node: tsconfig/jsconfig path aliases (`@/...`) and Remix / React Router
+    file conventions
+  - Java: Netflix DGS, Spring for GraphQL and Android lifecycle methods
+- `no_callers_only` now ignores roots that dispatch keeps live (overrides,
+  module bodies), so fewer chains are flagged as starting in dead code.
+- The graph algorithm ids are now `graph-algo-41` (Java),
+  `graph-algo-py-44`, `graph-algo-node-15` and `graph-algo-go-16`, so stored
+  graphs for those languages must be mined again.
 
 ## [1.2.0] - 2026-12-05
 ### Changed

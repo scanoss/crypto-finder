@@ -214,7 +214,7 @@ func TestRuleKeyLengthConflict_AnnotateRecomputesAgainstRefreshedRules(t *testin
 			if err != nil {
 				t.Fatalf("DecodeFragment: %v", err)
 			}
-			cachedEvidence := fragmentKeyLengthByID(fragment)
+			cachedEvidence := fragmentKeyLengthByID(&fragment)
 
 			refreshedReport, _, _ := ruleKeyLengthConflictFixture(t, tc.refreshed)
 			annotated := annotateStoredGraph(t, &fragmentExport, fixtureDir, refreshedReport, prepareOIDFixtureReport(t, refreshedReport))
@@ -225,7 +225,7 @@ func TestRuleKeyLengthConflict_AnnotateRecomputesAgainstRefreshedRules(t *testin
 			// The cached fragment is shared state; recomputation must not write
 			// back into it.
 			for id, before := range cachedEvidence {
-				after := fragmentKeyLengthForID(fragment, id)
+				after := fragmentKeyLengthForID(&fragment, id)
 				if !reflect.DeepEqual(before, after) {
 					t.Fatalf("cached fragment evidence for %s mutated: before=%#v after=%#v", id, before, after)
 				}
@@ -311,7 +311,7 @@ func sharedSupportingCallFixture(t *testing.T, declared []string) (*entities.Int
 	return report, graph, fixtureDir
 }
 
-func fragmentKeyLengthByID(fragment graphfrag.Fragment) map[string]*graphfrag.ResolvedKeyLength {
+func fragmentKeyLengthByID(fragment *graphfrag.Fragment) map[string]*graphfrag.ResolvedKeyLength {
 	out := make(map[string]*graphfrag.ResolvedKeyLength, len(fragment.SupportingCalls))
 	for i := range fragment.SupportingCalls {
 		supporting := &fragment.SupportingCalls[i]
@@ -323,7 +323,7 @@ func fragmentKeyLengthByID(fragment graphfrag.Fragment) map[string]*graphfrag.Re
 	return out
 }
 
-func fragmentKeyLengthForID(fragment graphfrag.Fragment, supportingID string) *graphfrag.ResolvedKeyLength {
+func fragmentKeyLengthForID(fragment *graphfrag.Fragment, supportingID string) *graphfrag.ResolvedKeyLength {
 	for i := range fragment.SupportingCalls {
 		supporting := &fragment.SupportingCalls[i]
 		if supporting.SupportingID != supportingID || supporting.SupportingCall == nil {
