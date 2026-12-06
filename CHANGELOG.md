@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Changed
+- Linked reach v0.49.0. AWS Lambda handlers are now entry points, so crypto in
+  a handler is reachable from it:
+  - Node and Python: functions that a `serverless.yml` or an AWS SAM template
+    names as handlers, and the module body of their file.
+  - Java: `RequestHandler.handleRequest`.
+  - Go: functions passed to `lambda.Start`.
+  - Python: Powertools for AWS Lambda routes and handlers.
+- The graph algorithm ids are now `graph-algo-42` (Java),
+  `graph-algo-py-45`, `graph-algo-node-16` and `graph-algo-go-17`, so stored
+  graphs for those languages must be mined again.
+### Changed
 - Linked reach v0.48.0, which widens framework entry-point coverage, so more
   call chains start at a route, handler, command or hook instead of at an
   uncalled function:
