@@ -1,0 +1,1 @@
+- Go graphs are now `graph-algo-go-18` (reach v0.54.0): a module whose `go.mod` writes its path quoted (`module "gopkg.in/yaml.v3"`) is keyed without the quotes, so calls into it link. Stored Go graphs under `graph-algo-go-17` are re-mined.
