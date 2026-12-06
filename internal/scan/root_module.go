@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"golang.org/x/mod/modfile"
 )
 
 type pomRootModule struct {
@@ -60,21 +62,13 @@ func DetectRootModule(targetDir, ecosystem string) string {
 }
 
 func detectGoRootModule(targetDir string) string {
-	file, err := os.Open(filepath.Join(targetDir, "go.mod"))
+	data, err := os.ReadFile(filepath.Join(targetDir, "go.mod")) // #nosec G304 -- the scan target's own go.mod.
 	if err != nil {
 		return ""
 	}
-	defer closeRootModuleFile(file)
-
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if strings.HasPrefix(line, "module ") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "module "))
-		}
-	}
-
-	return ""
+	// modfile unquotes a quoted path (`module "gopkg.in/yaml.v3"`) and drops a
+	// trailing comment, so the root is named the way importers spell it.
+	return modfile.ModulePath(data)
 }
 
 func detectJavaRootModule(targetDir string) string {

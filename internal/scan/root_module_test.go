@@ -19,6 +19,26 @@ func TestDetectRootModule(t *testing.T) {
 		}
 	})
 
+	// gopkg.in/yaml.v3 declares `module "gopkg.in/yaml.v3"`: the root module,
+	// which names the scanned packages, is the unquoted path importers write,
+	// and a comment after the path is not part of it.
+	for name, tc := range map[string]struct{ gomod, want string }{
+		"go-quoted-path":       {"module \"gopkg.in/yaml.v3\"\n", "gopkg.in/yaml.v3"},
+		"go-trailing-comment":  {"module example.com/app // the app\n", "example.com/app"},
+		"go-quoted-commented":  {"// header\nmodule \"example.com/quoted.v2\" // c\n\ngo 1.21\n", "example.com/quoted.v2"},
+		"go-plain-with-blocks": {"module example.com/app\n\nrequire (\n\texample.com/lib v1.0.0\n)\n", "example.com/app"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(tc.gomod), 0o600); err != nil {
+				t.Fatalf("write go.mod: %v", err)
+			}
+			if got := DetectRootModule(dir, "go"); got != tc.want {
+				t.Fatalf("DetectRootModule(go) = %q, want %q", got, tc.want)
+			}
+		})
+	}
+
 	t.Run("go-missing-module-is-empty", func(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "go-repo")
 		if err := os.MkdirAll(dir, 0o755); err != nil {
