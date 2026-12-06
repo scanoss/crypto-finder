@@ -218,6 +218,10 @@ func TestExportCallGraph_NodeEntryPoints(t *testing.T) {
 		{id: "script-eslint", file: "scripts/linted.js", needle: `createHash('sha512')`, reachability: graphfrag.ReachabilityUnreachable},
 		{id: "script-jest", file: "scripts/tested.js", needle: `createHash('sha3-512')`, reachability: graphfrag.ReachabilityUnreachable},
 		{id: "shebang-python", file: "scripts/legacy.js", needle: `createHash('ripemd160')`, reachability: graphfrag.ReachabilityUnreachable},
+		// serverless.yml names src/lambda/sign.handler: Lambda calls it; its
+		// other export, which no config names, is dead code.
+		{id: "lambda-serverless", file: "src/lambda/sign.ts", needle: `createHash('sha3-256')`, reachability: reachable, rootKind: callgraph.RootKindFrameworkEntry, first: "sign.handler"},
+		{id: "lambda-unlisted", file: "src/lambda/sign.ts", needle: `createHash('sha512-256')`, reachability: graphfrag.ReachabilityUnreachable},
 		{id: "not-a-router", file: "src/cache/warm.ts", needle: `createHash('sha512-224')`, reachability: reachable, rootKind: callgraph.RootKindNoCallers, first: "warm.<module>"},
 	}
 	checkEntryRules(t, entryRulesFixture(t, "node", "node", "typescript", callgraph.NewNodeParser(), cases), cases)
@@ -276,6 +280,9 @@ func TestExportCallGraph_PythonEntryPoints(t *testing.T) {
 		// aiohttp routes registered in setup_routes(app), app a parameter.
 		{id: "aiohttp-add-get", file: "src/shop/aiohttp_routes.py", needle: "hashlib.blake2b(", reachability: reachable, rootKind: framework, first: "checksum", entryRule: "python/aiohttp:registration_call:add_get"},
 		{id: "django-command", file: "src/shop/management/commands/rekey.py", needle: "hashlib.blake2s(", reachability: reachable, rootKind: framework, first: "handle", entryRule: "python/django:supertype:handle"},
+		// The SAM template names shop.lambda_sign.handler under CodeUri src/.
+		{id: "lambda-sam", file: "src/shop/lambda_sign.py", needle: "hashlib.sha3_384(", reachability: reachable, rootKind: framework, first: "handler", entryRule: "aws-lambda/sam"},
+		{id: "lambda-sam-unlisted", file: "src/shop/lambda_sign.py", needle: "hashlib.shake_128(", reachability: graphfrag.ReachabilityUnreachable},
 		{id: "pydantic-validator", file: "src/shop/schemas.py", needle: "hashlib.sha224(", reachability: reachable, rootKind: framework, first: "check_digest", entryRule: "python/pydantic:decorator:field_validator"},
 	}
 	checkEntryRules(t, entryRulesFixture(t, "python", "python", "python", callgraph.NewPythonParser(), cases), cases)

@@ -1,0 +1,7 @@
+service: entry-rules
+provider:
+  name: aws
+  runtime: nodejs20.x
+functions:
+  sign:
+    handler: src/lambda/sign.handler
