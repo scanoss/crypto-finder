@@ -197,6 +197,8 @@ func TestExportCallGraph_NodeEntryPoints(t *testing.T) {
 		// AccountPage renders <Statements/>, which calls avatarUrl
 		{id: "jsx", file: "src/lib/avatar.ts", needle: `createHash('md5')`, reachability: reachable, rootKind: callgraph.RootKindFrameworkEntry, first: "AccountPage.AccountPage"},
 		{id: "next-route", file: "src/app/api/keys/route.ts", needle: `createHash('sha224')`, reachability: reachable, rootKind: callgraph.RootKindFrameworkEntry, first: "route.POST"},
+		// The route imports its helper through a tsconfig paths alias (@/).
+		{id: "next-route-alias", file: "src/security/sign.ts", needle: `createHash('sha3-384')`, reachability: reachable, rootKind: callgraph.RootKindFrameworkEntry, first: "route.POST"},
 		{id: "nest", file: "src/keys.controller.ts", needle: `createHash('sha512')`, reachability: reachable, rootKind: callgraph.RootKindFrameworkEntry, first: "KeysController.rotate"},
 		{id: "require-main", file: "src/cli.js", needle: `createHash('sha512-256')`, reachability: reachable, rootKind: callgraph.RootKindMain, first: "cli.<module>"},
 		{id: "library-export", file: "packages/hashlib/lib/index.js", needle: `createHash('sha3-256')`, reachability: reachable, rootKind: callgraph.RootKindFrameworkEntry, first: "fingerprint"},
@@ -266,6 +268,15 @@ func TestExportCallGraph_PythonEntryPoints(t *testing.T) {
 		{id: "starlette-add-route", file: "src/shop/registered/starlette_rules.py", needle: "hashlib.sha1(", reachability: reachable, rootKind: framework, first: "homepage", entryRule: "python/starlette:registration_call:add_route"},
 		{id: "starlette-add-route-keyword", file: "src/shop/registered/starlette_rules.py", needle: "hashlib.sha384(", reachability: reachable, rootKind: framework, first: "status", entryRule: "python/starlette:registration_call:add_route"},
 		{id: "starlette-add-websocket-route", file: "src/shop/registered/starlette_rules.py", needle: "hashlib.sha256(", reachability: reachable, rootKind: framework, first: "feed", entryRule: "python/starlette:registration_call:add_route"},
+		// alembic runs upgrade and downgrade of a migration under versions/,
+		// in a file that imports alembic; the same name elsewhere, without
+		// the import, is dead code in an application.
+		{id: "alembic-upgrade", file: "src/shop/versions/a1b2_rotate.py", needle: "hashlib.sha3_256(", reachability: reachable, rootKind: framework, first: "upgrade", entryRule: "python/alembic:file_convention:versions:upgrade"},
+		{id: "not-alembic", file: "src/shop/notversions/a1b2_plain.py", needle: "hashlib.sha3_512(", reachability: graphfrag.ReachabilityUnreachable},
+		// aiohttp routes registered in setup_routes(app), app a parameter.
+		{id: "aiohttp-add-get", file: "src/shop/aiohttp_routes.py", needle: "hashlib.blake2b(", reachability: reachable, rootKind: framework, first: "checksum", entryRule: "python/aiohttp:registration_call:add_get"},
+		{id: "django-command", file: "src/shop/management/commands/rekey.py", needle: "hashlib.blake2s(", reachability: reachable, rootKind: framework, first: "handle", entryRule: "python/django:supertype:handle"},
+		{id: "pydantic-validator", file: "src/shop/schemas.py", needle: "hashlib.sha224(", reachability: reachable, rootKind: framework, first: "check_digest", entryRule: "python/pydantic:decorator:field_validator"},
 	}
 	checkEntryRules(t, entryRulesFixture(t, "python", "python", "python", callgraph.NewPythonParser(), cases), cases)
 }

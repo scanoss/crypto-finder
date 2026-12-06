@@ -136,7 +136,7 @@ func buildPythonLibraryFragment(
 // fixture. wantSupportingCalls controls whether the test asserts supporting_calls
 // > 0. For rule-only libs without a fluent chain, pass false and the rationale is
 // logged.
-func assertGoldenShape(t *testing.T, lib string, frag graphfrag.Fragment, wantSupportingCalls bool) {
+func assertGoldenShape(t *testing.T, lib string, frag *graphfrag.Fragment, wantSupportingCalls bool) {
 	t.Helper()
 	if len(frag.CryptoEntryPoints) == 0 {
 		t.Errorf("[%s] golden: crypto_entry_points is empty; expected >=1 (REQ-7.2.c)", lib)
@@ -249,7 +249,7 @@ def do_encrypt(key, iv, data):
 
 	// pyca/cryptography has a contract with role methods; the fluent chain also
 	// provides object-lifecycle supporting calls — both paths contribute.
-	assertGoldenShape(t, "pyca/cryptography", frag, true /* wantSupportingCalls */)
+	assertGoldenShape(t, "pyca/cryptography", &frag, true /* wantSupportingCalls */)
 }
 
 // TestPythonGolden_Pycryptodome_AES is the golden fixture for pycryptodome.
@@ -337,7 +337,7 @@ def do_encrypt_gcm(key, nonce, data):
 
 	// pycryptodome has a contract with role methods for AESCipher; the consumer
 	// function also has a chain (cipher → encrypt_and_digest) providing supporting calls.
-	assertGoldenShape(t, "pycryptodome", frag, true /* wantSupportingCalls */)
+	assertGoldenShape(t, "pycryptodome", &frag, true /* wantSupportingCalls */)
 }
 
 // TestPythonGolden_Pycryptodomex_AES is the golden fixture for pycryptodomex
@@ -419,7 +419,7 @@ def do_encrypt_gcm(key, nonce, data):
 	frag := buildPythonLibraryFragment(t,
 		"Cryptodome.Cipher.AES", "aes.py", src, report, synthRules)
 
-	assertGoldenShape(t, "pycryptodomex", frag, true /* wantSupportingCalls */)
+	assertGoldenShape(t, "pycryptodomex", &frag, true /* wantSupportingCalls */)
 }
 
 // TestPythonGolden_Paramiko_RSAKey is the golden fixture for paramiko.
@@ -506,7 +506,7 @@ def demo_generate_and_sign(bits, data):
 	// paramiko has a contract with role methods (sign_ssh_data as operation role);
 	// the consumer function key.sign_ssh_data(data) is a lifecycle sibling of
 	// RSAKey.generate via the assigned variable "key".
-	assertGoldenShape(t, "paramiko", frag, true /* wantSupportingCalls */)
+	assertGoldenShape(t, "paramiko", &frag, true /* wantSupportingCalls */)
 }
 
 // TestPythonGolden_PyNaCl_SigningKey is the golden fixture for PyNaCl.
@@ -567,7 +567,7 @@ class VerifyKey:
 
 	// PyNaCl is rule-only (no contract): supporting_calls = 0 is expected.
 	// Synthesis fires because SigningKey is defined as a class in scanned source.
-	assertGoldenShape(t, "PyNaCl", frag, false /* wantSupportingCalls: rule-only, no lifecycle */)
+	assertGoldenShape(t, "PyNaCl", &frag, false /* wantSupportingCalls: rule-only, no lifecycle */)
 }
 
 // TestPythonGolden_Argon2cffi_PasswordHasher is the golden fixture for argon2-cffi.
@@ -616,7 +616,7 @@ class PasswordHasher:
 		"from .password_hasher import PasswordHasher")
 
 	// argon2-cffi is rule-only: supporting_calls = 0 is expected.
-	assertGoldenShape(t, "argon2-cffi", frag, false /* wantSupportingCalls: rule-only */)
+	assertGoldenShape(t, "argon2-cffi", &frag, false /* wantSupportingCalls: rule-only */)
 }
 
 // TestPythonGolden_Bcrypt_Hashpw is the golden fixture for bcrypt.
@@ -655,7 +655,7 @@ def gensalt(rounds=12, prefix=b"2b"):
 		"bcrypt", "__init__.py", src, nil, synthRules)
 
 	// bcrypt is rule-only (no contract): supporting_calls = 0 is expected.
-	assertGoldenShape(t, "bcrypt", frag, false /* wantSupportingCalls: rule-only */)
+	assertGoldenShape(t, "bcrypt", &frag, false /* wantSupportingCalls: rule-only */)
 }
 
 // TestPythonGolden_PyJWT_Encode is the golden fixture for PyJWT.
@@ -691,5 +691,5 @@ def decode(jwt_token, key, algorithms=None, options=None,
 		"from .api import decode, encode")
 
 	// PyJWT is rule-only: supporting_calls = 0 is expected.
-	assertGoldenShape(t, "PyJWT", frag, false /* wantSupportingCalls: rule-only */)
+	assertGoldenShape(t, "PyJWT", &frag, false /* wantSupportingCalls: rule-only */)
 }

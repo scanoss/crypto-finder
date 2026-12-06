@@ -1,0 +1,7 @@
+{
+  // Next.js default alias
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": { "@/*": ["./src/*"] },
+  },
+}
