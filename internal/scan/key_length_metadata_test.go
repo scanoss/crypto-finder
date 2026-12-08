@@ -192,3 +192,46 @@ class Resized {
 		}
 	}
 }
+
+// TestMaterializeResolvedKeyLength_ByteCountsAreConverted checks that a size
+// a library takes in bytes is written in bits: lazysodium's Key.generate and
+// cryptoGenericHashKeygen and the AWS KMS data-key request take 32 for a
+// 256-bit key.
+func TestMaterializeResolvedKeyLength_ByteCountsAreConverted(t *testing.T) {
+	dir := t.TempDir()
+	source := `package keylen;
+
+import com.amazonaws.services.kms.model.GenerateDataKeyRequest;
+import com.goterl.lazysodium.LazySodium;
+import com.goterl.lazysodium.interfaces.GenericHash;
+import com.goterl.lazysodium.utils.Key;
+
+class Sizes {
+    Key generated(LazySodium sodium) {
+        return Key.generate(sodium, 32);
+    }
+
+    Key hashKey(GenericHash.Lazy hash) {
+        return hash.cryptoGenericHashKeygen(32);
+    }
+
+    GenerateDataKeyRequest dataKey() {
+        return new GenerateDataKeyRequest().withNumberOfBytes(32);
+    }
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "Sizes.java"), []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report, result := keyLengthResult(t, dir, "Sizes.java", []entities.CryptographicAsset{
+		algorithmAsset(10, "Key.generate(sodium, 32)", "XSalsa20-Poly1305"),
+		algorithmAsset(14, "hash.cryptoGenericHashKeygen(32)", "BLAKE2b"),
+		algorithmAsset(18, "new GenerateDataKeyRequest().withNumberOfBytes(32)", "AES"),
+	})
+	MaterializeResolvedKeyLength(report, result)
+	for _, asset := range report.Findings[0].CryptographicAssets {
+		if got := asset.Metadata["keyLength"]; got != "256" {
+			t.Errorf("line %d: keyLength = %q, want 256 (32 bytes)", asset.StartLine, got)
+		}
+	}
+}

@@ -5,6 +5,7 @@ package cryptokb_test
 
 import (
 	"fmt"
+	"maps"
 	"testing"
 
 	"github.com/scanoss/crypto-finder/internal/cryptokb"
@@ -30,7 +31,12 @@ const (
 )
 
 // auditedKeySizeRoles classifies every Go, C and C++ contract parameter that
-// contributes keySize, keyed "ecosystem|method|index". A role omitted here, or
+// contributes keySize, keyed "ecosystem|method|index"; the Java, Python, Rust
+// and Node roles are in keysize_unit_audit_<ecosystem>_test.go. A role that
+// reads one property of an options object appends it ("|1.modulusLength"). A
+// role whose unit is unitMaterial reads the key itself and measures it. The
+// unit matters beyond the callgraph export: the scan writes a resolved size
+// into the finding's keyLength or materialSize. A role omitted here, or
 // listed with a unit that disagrees with its derivation, fails the test, so a new
 // contract cannot ship its keySize unclassified. Where a unit was unclear the
 // keySize contribution was removed instead (wolfSSL and LibTomCrypt ECC sizes,
@@ -379,8 +385,15 @@ var auditedKeySizeRoles = map[string]keySizeUnit{
 
 func TestKeySizeRolesAreUnitAudited(t *testing.T) {
 	t.Parallel()
-	seen := make(map[string]bool, len(auditedKeySizeRoles))
-	for _, ecosystem := range []string{"go", "c", "cpp"} {
+	audited := map[string]keySizeUnit{}
+	for _, roles := range []map[string]keySizeUnit{
+		auditedKeySizeRoles, auditedJavaKeySizeRoles, auditedPythonKeySizeRoles,
+		auditedRustKeySizeRoles, auditedNodeKeySizeRoles,
+	} {
+		maps.Copy(audited, roles)
+	}
+	seen := make(map[string]bool, len(audited))
+	for _, ecosystem := range []string{"go", "c", "cpp", "java", "python", "rust", "node"} {
 		kb, err := cryptokb.Load(ecosystem)
 		if err != nil {
 			t.Fatalf("LoadEmbedded(%s): %v", ecosystem, err)
@@ -395,10 +408,13 @@ func TestKeySizeRolesAreUnitAudited(t *testing.T) {
 					if !parameter.Receiver {
 						position = fmt.Sprint(*parameter.Index)
 					}
+					if property := parameter.Contributes.ArgumentProperty; property != "" {
+						position += "." + property
+					}
 					key := fmt.Sprintf("%s|%s|%s", ecosystem, contract.Method, position)
-					unit, ok := auditedKeySizeRoles[key]
+					unit, ok := audited[key]
 					if !ok {
-						t.Errorf("%s contributes keySize but is not in auditedKeySizeRoles: add it with the unit its library documents", key)
+						t.Errorf("%s contributes keySize but is not audited: add it with the unit its library documents", key)
 						continue
 					}
 					seen[key] = true
@@ -409,7 +425,7 @@ func TestKeySizeRolesAreUnitAudited(t *testing.T) {
 			}
 		}
 	}
-	for key := range auditedKeySizeRoles {
+	for key := range audited {
 		if !seen[key] {
 			t.Errorf("%s is audited but no contract contributes keySize there any more", key)
 		}
