@@ -174,6 +174,73 @@ func TestCheckPR(t *testing.T) {
 	}
 }
 
+// TestCheckPRSupersededRuns judges a head on which a workflow ran twice, as
+// PR hygiene does when a pull request body is edited: workflow 7 ran as suite
+// 100 (run 1) and again as suite 200 (run 2); workflow 8 ran once as suite 300.
+func TestCheckPRSupersededRuns(t *testing.T) {
+	const runs = `{"workflow_runs":[` +
+		`{"name":"PR hygiene","status":"completed","workflow_id":7,"run_number":1,"check_suite_id":100},` +
+		`{"name":"PR hygiene","status":"completed","workflow_id":7,"run_number":2,"check_suite_id":200},` +
+		`{"name":"Test","status":"completed","workflow_id":8,"run_number":5,"check_suite_id":300}]}`
+	check := func(name, conclusion string, suite string) string {
+		return `{"name":"` + name + `","status":"completed","conclusion":"` + conclusion + `","check_suite":{"id":` + suite + `}}`
+	}
+	tests := []struct {
+		name   string
+		runs   string
+		checks []string
+		want   string // "" means ready
+	}{
+		{
+			"failed check of the superseded run is ignored", runs,
+			[]string{check("feature-map", "failure", "100"), check("feature-map", "success", "200"), check("test", "success", "300")},
+			"",
+		},
+		{
+			"failed check of the newest run blocks", runs,
+			[]string{check("feature-map", "success", "100"), check("feature-map", "failure", "200"), check("test", "success", "300")},
+			`check "feature-map" finished with failure`,
+		},
+		{
+			"same job name in another workflow counts", runs,
+			[]string{check("lint", "failure", "300"), check("lint", "success", "200")},
+			`check "lint" finished with failure`,
+		},
+		{
+			"check of another app counts", runs,
+			[]string{check("CodeQL", "failure", "999"), check("feature-map", "success", "200")},
+			`check "CodeQL" finished with failure`,
+		},
+		{
+			"superseded run still running does not block", strings.Replace(runs, `"status":"completed","workflow_id":7,"run_number":1`, `"status":"in_progress","workflow_id":7,"run_number":1`, 1),
+			[]string{check("feature-map", "success", "200")},
+			"",
+		},
+		{
+			"newest run still running blocks", strings.Replace(runs, `"status":"completed","workflow_id":7,"run_number":2`, `"status":"in_progress","workflow_id":7,"run_number":2`, 1),
+			[]string{check("feature-map", "failure", "100"), check("test", "success", "300")},
+			`workflow "PR hygiene" has not finished`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			responses := readyPR()
+			responses[keyRuns] = tc.runs
+			responses[keyChecks] = `{"check_runs":[` + strings.Join(tc.checks, ",") + `]}`
+			reasons := checkPR(context.Background(), client{gh: &fakeGH{responses: responses}, repo: repo}, 12)
+			if tc.want == "" {
+				if len(reasons) != 0 {
+					t.Fatalf("want ready, got %q", reasons)
+				}
+				return
+			}
+			if len(reasons) != 1 || !strings.Contains(reasons[0], tc.want) {
+				t.Fatalf("want one reason containing %q, got %q", tc.want, reasons)
+			}
+		})
+	}
+}
+
 // recordedPR803 is scanoss/crypto-finder#803 as recorded just after it merged.
 func recordedPR803(t *testing.T) map[string]string {
 	const sha = "18a6545eb3bce9f5ee30826fb886457d27e14e92"

@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 )
 
@@ -132,30 +133,66 @@ func checkMergeable(_ context.Context, _ client, pr pullRequest) []string {
 	}
 }
 
+type workflowRun struct {
+	Name         string `json:"name"`
+	Status       string `json:"status"`
+	WorkflowID   int64  `json:"workflow_id"`
+	RunNumber    int64  `json:"run_number"`
+	CheckSuiteID int64  `json:"check_suite_id"`
+}
+
 type workflowRunPage struct {
-	WorkflowRuns []struct {
-		Name   string `json:"name"`
-		Status string `json:"status"`
-	} `json:"workflow_runs"`
+	WorkflowRuns []workflowRun `json:"workflow_runs"`
+}
+
+// fetchWorkflowRuns returns the newest run of each workflow on sha and the
+// check suites of the older ones. Each workflow run is its own check suite, so
+// a workflow that ran twice on one head (a pull_request "edited" event re-runs
+// it) leaves the older run's check runs in the latest check runs of the
+// commit; only the newest run of a workflow counts.
+func fetchWorkflowRuns(ctx context.Context, c client, sha string) (current []workflowRun, superseded map[int64]bool, err error) {
+	pages, err := fetch[workflowRunPage](ctx, c, "actions/runs?head_sha="+sha+"&per_page=100")
+	if err != nil {
+		return nil, nil, err
+	}
+	newest := map[int64]workflowRun{}
+	var all []workflowRun
+	for _, p := range pages {
+		if p.WorkflowRuns == nil {
+			return nil, nil, fmt.Errorf("the response has no workflow_runs")
+		}
+		for _, r := range p.WorkflowRuns {
+			all = append(all, r)
+			if n, seen := newest[r.WorkflowID]; !seen || r.RunNumber > n.RunNumber {
+				newest[r.WorkflowID] = r
+			}
+		}
+	}
+	superseded = map[int64]bool{}
+	for _, r := range all {
+		if n := newest[r.WorkflowID]; r.RunNumber < n.RunNumber {
+			if r.CheckSuiteID != 0 {
+				superseded[r.CheckSuiteID] = true
+			}
+			continue
+		}
+		current = append(current, r)
+	}
+	return current, superseded, nil
 }
 
 // checkWorkflowRuns closes the window between a push and the creation of the
 // check runs: a workflow run that has not finished may not have created its
 // check runs yet.
 func checkWorkflowRuns(ctx context.Context, c client, pr pullRequest) []string {
-	pages, err := fetch[workflowRunPage](ctx, c, "actions/runs?head_sha="+pr.HeadRefOid+"&per_page=100")
+	runs, _, err := fetchWorkflowRuns(ctx, c, pr.HeadRefOid)
 	if err != nil {
 		return []string{"cannot read the workflow runs: " + err.Error()}
 	}
 	var reasons []string
-	for _, p := range pages {
-		if p.WorkflowRuns == nil {
-			return []string{"cannot read the workflow runs: the response has no workflow_runs"}
-		}
-		for _, r := range p.WorkflowRuns {
-			if r.Name != reviewWorkflow && r.Status != statusCompleted {
-				reasons = append(reasons, fmt.Sprintf("workflow %q has not finished (status %s)", r.Name, r.Status))
-			}
+	for _, r := range runs {
+		if r.Name != reviewWorkflow && r.Status != statusCompleted {
+			reasons = append(reasons, fmt.Sprintf("workflow %q has not finished (status %s)", r.Name, r.Status))
 		}
 	}
 	return reasons
@@ -166,6 +203,9 @@ type checkRun struct {
 	Status      string `json:"status"`
 	Conclusion  string `json:"conclusion"`
 	CompletedAt string `json:"completed_at"`
+	CheckSuite  struct {
+		ID int64 `json:"id"`
+	} `json:"check_suite"`
 }
 
 type checkRunPage struct {
@@ -175,12 +215,20 @@ type checkRunPage struct {
 // greenConclusion holds the check run conclusions that allow a merge.
 var greenConclusion = map[string]bool{"success": true, "neutral": true, "skipped": true}
 
-// checkCheckRuns judges the latest attempt of every check run on the head.
+// checkCheckRuns judges the latest attempt of every check run on the head,
+// leaving out the check runs of a workflow run a newer run of the same
+// workflow superseded. Check runs of other apps belong to no workflow run and
+// all count.
 func checkCheckRuns(ctx context.Context, c client, pr pullRequest) []string {
 	runs, err := fetchCheckRuns(ctx, c, pr.HeadRefOid)
 	if err != nil {
 		return []string{"cannot read the check runs: " + err.Error()}
 	}
+	_, superseded, err := fetchWorkflowRuns(ctx, c, pr.HeadRefOid)
+	if err != nil {
+		return []string{"cannot read the workflow runs: " + err.Error()}
+	}
+	runs = slices.DeleteFunc(runs, func(r checkRun) bool { return superseded[r.CheckSuite.ID] })
 	if len(runs) == 0 {
 		return []string{"there are no check runs on the head commit yet"}
 	}
