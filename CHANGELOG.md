@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-08
+### Fixed
+- JavaScript and TypeScript reachability: a function handed over through an array literal, or stored on an object that a host method call then triggers, now has its call-graph edge, so a vulnerable function reached only that way (the axios GHSA-cph5 case) reads reachable. Links reach `v0.59.1`; the Node graph algorithm id is `graph-algo-node-17`, so stored Node graphs from an earlier version are stale and are re-mined.
+
 ## [1.5.0] - 2026-12-08
 ### Added
 - Every algorithm and key finding now carries its classical security status beside the PQC classification, so MD5 reads `broken` instead of only `not_applicable` to PQC. The interim report (schema `1.11`) adds `classical` to the asset: `status` (`broken`, `deprecated`, `acceptable` or `unassessed`), `family`, `reason`, `citations` (`document`, `section`, `url`; never empty on `broken` or `deprecated`), `missing` (`key_bits`, `curve` or `identity`, the facts the finding did not carry) and `dataset_version`. A CBOM carries the same values as `scanoss:classicalStatus`, `scanoss:classicalFamily`, `scanoss:classicalReason`, `scanoss:classicalCitation` (one per source), `scanoss:classicalMissing` and `scanoss:classicalDatasetVersion`; a component that groups several findings (an RSA key of 1024 bits in one file and 3072 in another) carries the most severe status among them. A key size is read from `keyLength` or `materialSize` and never guessed: an RSA finding without one is `unassessed` with `key_bits` missing. Data from the PQC dataset `1.6.0`.
