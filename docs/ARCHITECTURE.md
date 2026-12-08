@@ -102,7 +102,7 @@ stage ([ERROR_CODES.md](ERROR_CODES.md)).
 | `conditioned` | Specializes a generic finding by the value its selector argument resolves to |
 | `pqc` | Post-quantum classification of served findings |
 | `sbomcbom` | CycloneDX CBOM for an SBOM from published findings (`cbom`) |
-| `schema` | Interim report JSON contract (format `1.10`) |
+| `schema` | Interim report JSON contract (format `1.11`) |
 | `failure` | Terminal error contract: `Code`, `Stage`, JSON payload |
 
 The graph-fragment, stitcher, walk, condition-parser and purl packages are in

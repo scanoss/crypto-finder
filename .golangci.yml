@@ -118,12 +118,12 @@ linters:
         - unnamedResult
       settings:
         hugeParam:
-          # At or above entities.CryptographicAsset (264 bytes since scan format 1.8),
+          # Above entities.CryptographicAsset (272 bytes since scan format 1.11),
           # which is passed by value throughout the scan.
-          sizeThreshold: 272
+          sizeThreshold: 280
         rangeValCopy:
           # The same entities are ranged over by value throughout the scan
-          # (dependencies 168 bytes, assets 264, fragment functions and
+          # (dependencies 168 bytes, assets 272, fragment functions and
           # calls up to 400).
           sizeThreshold: 512
 

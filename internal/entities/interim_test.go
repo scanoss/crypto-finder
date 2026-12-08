@@ -24,11 +24,11 @@ import (
 	"github.com/scanoss/reach/paramcondition"
 )
 
-func TestInterimFormatVersion_Is1_10(t *testing.T) {
+func TestInterimFormatVersion_Is1_11(t *testing.T) {
 	t.Parallel()
 
-	if InterimFormatVersion != "1.10" {
-		t.Errorf("InterimFormatVersion = %q, want %q", InterimFormatVersion, "1.10")
+	if InterimFormatVersion != "1.11" {
+		t.Errorf("InterimFormatVersion = %q, want %q", InterimFormatVersion, "1.11")
 	}
 }
 
