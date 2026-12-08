@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [1.3.0] - 2026-12-08
 ### Changed
 - Linked reach v0.49.0. AWS Lambda handlers are now entry points, so crypto in
   a handler is reachable from it:
@@ -17,7 +19,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The graph algorithm ids are now `graph-algo-42` (Java),
   `graph-algo-py-45`, `graph-algo-node-16` and `graph-algo-go-17`, so stored
   graphs for those languages must be mined again.
-### Changed
 - Linked reach v0.48.0, which widens framework entry-point coverage, so more
   call chains start at a route, handler, command or hook instead of at an
   uncalled function:
@@ -33,6 +34,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The graph algorithm ids are now `graph-algo-41` (Java),
   `graph-algo-py-44`, `graph-algo-node-15` and `graph-algo-go-16`, so stored
   graphs for those languages must be mined again.
+- Go graphs are now `graph-algo-go-18` (reach v0.54.0): a module whose `go.mod` writes its path quoted (`module "gopkg.in/yaml.v3"`) is keyed without the quotes, so calls into it link. Stored Go graphs under `graph-algo-go-17` are re-mined.
+### Fixed
+- A Go module whose go.mod quotes its path, such as gopkg.in/yaml.v3
+  (`module "gopkg.in/yaml.v3"`), or puts a comment after it, now gets keys
+  with the unquoted path when scanned at its root. Before, keys carried the
+  quotes (`"gopkg.in/yaml.v3".(*Decoder).Decode`), so vulnerability card
+  targets and callers' imports, which spell `gopkg.in/yaml.v3.(*Decoder).Decode`,
+  matched nothing in its graph. The same fix for modules nested below the
+  scan root comes with the next reach link, which also moves the Go graph
+  algorithm id to `graph-algo-go-18` so stored graphs of those modules are
+  mined again.
 
 ## [1.2.0] - 2026-12-05
 ### Changed
