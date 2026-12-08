@@ -121,6 +121,9 @@ func (e *conditionedValueEnumerator) resolveVariants(
 	if params[index].ResolvedValue != "" {
 		return [][]callGraphParameter{params}, true
 	}
+	if set, ok := exactValueSet(params[index].SourceNodes); ok {
+		return e.valueSetVariants(owner, params, index, set)
+	}
 	complete = true
 	seen := make(map[string]struct{})
 	for _, input := range exportRuntimeSources(params[index].SourceNodes) {
@@ -152,6 +155,105 @@ func (e *conditionedValueEnumerator) resolveVariants(
 		}
 	}
 	return variants, complete
+}
+
+// valueSetVariants returns one copy of params per value of set, the finite
+// set params[index] always holds (see withSetValue).
+func (e *conditionedValueEnumerator) valueSetVariants(
+	owner callgraph.FunctionID,
+	params []callGraphParameter,
+	index int,
+	set []string,
+) (variants [][]callGraphParameter, complete bool) {
+	seen := make(map[string]struct{})
+	for _, value := range set {
+		admitted, full := e.admit(seen, value)
+		if full {
+			e.logValueBound(owner, index)
+			return variants, false
+		}
+		if admitted {
+			variants = append(variants, withSetValue(params, index, value))
+		}
+	}
+	return variants, true
+}
+
+// expandValueSets returns params once per combination of the values its
+// unresolved arguments that hold a finite set may take, each argument then
+// resolved to one value. params comes back unchanged when no argument holds a
+// set, or when the combinations would exceed maxConditionedSelectorValues: an
+// unresolved argument names no rule, so the generic anchor stays.
+func expandValueSets(params []callGraphParameter) [][]callGraphParameter {
+	variants := [][]callGraphParameter{params}
+	for index := range params {
+		if params[index].ResolvedValue != "" {
+			continue
+		}
+		set, ok := exactValueSet(params[index].SourceNodes)
+		if !ok {
+			continue
+		}
+		if len(variants)*len(set) > maxConditionedSelectorValues {
+			return [][]callGraphParameter{params}
+		}
+		next := make([][]callGraphParameter, 0, len(variants)*len(set))
+		for _, variant := range variants {
+			for _, value := range set {
+				next = append(next, withSetValue(variant, index, value))
+			}
+		}
+		variants = next
+	}
+	return variants
+}
+
+// withSetValue returns a copy of params whose argument at index is value
+// alone, so it propagates to a callee like a literal would.
+func withSetValue(params []callGraphParameter, index int, value string) []callGraphParameter {
+	var location *exportSourceLocation
+	if nodes := params[index].SourceNodes; len(nodes) > 0 && nodes[0].Location != nil {
+		loc := *nodes[0].Location
+		location = &loc
+	}
+	variant := cloneCallGraphParameters(params)
+	variant[index].SourceNodes = []exportSourceNode{{Type: sourceNodeTypeValue, Value: value, Location: location}}
+	variant[index].ResolvedValue = value
+	return variant
+}
+
+// exactValueSet is the finite set of values an argument always holds, by the
+// rule reach's graphfrag.ExactValueSet applies to a stored graph: a node with
+// no sources carrying an exhaustive MayValues (a Java getter, enum accessor or
+// concatenation the call graph folded into a set), or a VARIABLE, FIELD or
+// PARAMETER whose sources read as one. A PARAMETER's sources are the
+// provenance every caller agrees on (resolveIncomingParameterSources), as
+// resolveSimpleExportSourceValueNode reads them. Following a chain may append
+// that provenance a second time, so a list whose every node reads as the same
+// set reads as that set. A non-exhaustive MayValues lists what the argument
+// may hold, not all of it, and is never read as a set.
+func exactValueSet(nodes []exportSourceNode) ([]string, bool) {
+	var set []string
+	for i := range nodes {
+		nodeSet, ok := exactNodeValueSet(&nodes[i])
+		if !ok || (set != nil && !slices.Equal(set, nodeSet)) {
+			return nil, false
+		}
+		set = nodeSet
+	}
+	return set, set != nil
+}
+
+func exactNodeValueSet(node *exportSourceNode) ([]string, bool) {
+	switch {
+	case node.runtime != nil:
+		return nil, false
+	case node.mayValuesExhaustive && len(node.mayValues) > 0 && len(node.SourceNodes) == 0:
+		return node.mayValues, true
+	case node.Type == sourceNodeTypeVariable || node.Type == sourceNodeTypeField || node.Type == sourceNodeTypeParameter:
+		return exactValueSet(node.SourceNodes)
+	}
+	return nil, false
 }
 
 // callerArguments returns the argument lists of every call into fn whose

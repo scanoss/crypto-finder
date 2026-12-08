@@ -110,6 +110,8 @@ github.com/scanoss/crypto-pqc-dataset v1.5.0 h1:mTLOipfVDd2CBr/kVudckTFOZ/vo8G9+
 github.com/scanoss/crypto-pqc-dataset v1.5.0/go.mod h1:QkPcncfWnmxBmC0mJ/QeXPgsPHLsQqfhqQ2kLJxx0pI=
 github.com/scanoss/reach v0.55.0 h1:8vviv07275lQhVI/W3s3YrmXLcGi3aK2AeUqre5S4AA=
 github.com/scanoss/reach v0.55.0/go.mod h1:/nVa2ER+eLW8ZgSPlgaJRiFY+5ZvHbguoOjIc75OkS0=
+github.com/scanoss/reach v0.56.0 h1:m4on6Sn/pJr/eus3we+ekheEws49puAH2z2r2mSHXQI=
+github.com/scanoss/reach v0.56.0/go.mod h1:/nVa2ER+eLW8ZgSPlgaJRiFY+5ZvHbguoOjIc75OkS0=
 github.com/scanoss/scanoss.go v0.12.1-0.20261020065749-c1c6ba0935d6 h1:fsru5O7wvzRS1LkE+PRo6JOjZqc1riQuV4L5/VuwhsQ=
 github.com/scanoss/scanoss.go v0.12.1-0.20261020065749-c1c6ba0935d6/go.mod h1:zYblFKbV+2fpubZCLauFgOeJLKF8TflxlhevPdoe/GE=
 github.com/sergi/go-diff v1.2.0 h1:XU+rvMAioB0UC3q1MFrIQy4Vo5/4VsRDQQXHsEya6xQ=

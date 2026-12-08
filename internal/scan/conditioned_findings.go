@@ -104,7 +104,7 @@ func materializeConditionedAnchor(
 	unresolvedRoute := false
 	for _, chain := range chains {
 		if len(chain) > 0 && chain[len(chain)-1].CryptoCall != nil {
-			candidates = append(candidates, chain[len(chain)-1].CryptoCall.Parameters)
+			candidates = append(candidates, expandValueSets(chain[len(chain)-1].CryptoCall.Parameters)...)
 		} else if len(chain) > 0 {
 			unresolvedRoute = true
 		}
