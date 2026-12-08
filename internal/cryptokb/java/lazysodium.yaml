@@ -133,7 +133,8 @@ contracts:
       - index: 1
         name: size
         role: metadata-contributing
-        contributes: { property: keySize, derivation: argument_value }
+        # size is a byte count (SecretBox.KEYBYTES is 32).
+        contributes: { property: keySize, derivation: argument_byte_length }
   - method: com.goterl.lazysodium.utils.Key.getAsBytes
     arity: 0
     canonical_return_type: byte[]
@@ -447,7 +448,8 @@ contracts:
       - index: 0
         name: size
         role: metadata-contributing
-        contributes: { property: keySize, derivation: argument_value }
+        # size is a byte count (GenericHash.KEYBYTES is 32).
+        contributes: { property: keySize, derivation: argument_byte_length }
   - method: com.goterl.lazysodium.interfaces.GenericHash.Lazy.cryptoGenericHash
     arity: 1
     parameter_types: [java.lang.String]

@@ -718,7 +718,8 @@ contracts:
       - index: 0
         name: numberOfBytes
         role: metadata-contributing
-        contributes: { property: keySize, derivation: argument_value }
+        # NumberOfBytes is the data key length in bytes (32 for a 256-bit key).
+        contributes: { property: keySize, derivation: argument_byte_length }
 
   # v1 also exposes plain bean setters alongside the fluent withX forms, and
   # AWS's own v1 samples prefer them, so both spellings are contracted.
@@ -894,7 +895,8 @@ contracts:
       - index: 0
         name: numberOfBytes
         role: metadata-contributing
-        contributes: { property: keySize, derivation: argument_value }
+        # NumberOfBytes is the data key length in bytes (32 for a 256-bit key).
+        contributes: { property: keySize, derivation: argument_byte_length }
 
   # --- v1 result material (ByteBuffer in v1, SdkBytes in v2) ---
   - method: com.amazonaws.services.kms.model.EncryptResult.getCiphertextBlob

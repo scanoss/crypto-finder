@@ -1541,7 +1541,9 @@ func ruleGraphPassResults(primary *engine.DepScanResult) []*engine.DepScanResult
 // for it): nothing else would specialize or drop it. scan, annotate and the
 // offline miner all run it, so the three give the same assets for one call.
 // A dependency's assets were specialized where its findings were mined, and
-// the generic one left there stands for a value no rule names.
+// the generic one left there stands for a value no rule names. Last, each
+// algorithm finding without a key size takes the one its supporting calls
+// resolve exactly (scanutil.MaterializeResolvedKeyLength).
 func joinRulesOntoGraphs(progress *scanutil.ProgressWriter, parent string, rulesManager *rules.Manager, report *entities.InterimReport, results []*engine.DepScanResult, absorb bool) error {
 	evaluated := scanutil.ConditionedAnchors{}
 	if len(results) > 0 {
@@ -1551,6 +1553,11 @@ func joinRulesOntoGraphs(progress *scanutil.ProgressWriter, parent string, rules
 	}
 	if absorb {
 		deduplicator.AbsorbIntoConditionedMatches(report, settledConditionedAnchor(evaluated))
+	}
+	// After deduplication, so the added size never changes which of two
+	// assets for one call is kept.
+	for _, result := range results {
+		scanutil.MaterializeResolvedKeyLength(report, result)
 	}
 	return nil
 }

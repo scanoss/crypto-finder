@@ -125,7 +125,7 @@ contracts:
     role: factory
     parameters: &blake2_params
       - { index: 1, name: digest_size, role: metadata-contributing, contributes: { property: outputLength, derivation: argument_value } }
-      - { index: 2, name: key, role: metadata-contributing, contributes: { property: keySize, derivation: argument_byte_length } }
+      - { index: 2, name: key, role: metadata-contributing, contributes: { property: keySize, derivation: argument_bit_length } }
       - { index: 3, name: salt, role: metadata-contributing, contributes: { property: salt, derivation: argument_value } }
   - method: hashlib.blake2s
     arity: 14
@@ -316,7 +316,7 @@ contracts:
     return: { type: hmac.HMAC, confidence: high }
     role: factory
     parameters: &hmac_params
-      - { index: 0, name: key, role: metadata-contributing, contributes: { property: keySize, derivation: argument_byte_length } }
+      - { index: 0, name: key, role: metadata-contributing, contributes: { property: keySize, derivation: argument_bit_length } }
       - { index: 2, name: digestmod, role: operation-determining, contributes: { property: algorithm, derivation: argument_value } }
   - method: hmac.HMAC
     arity: 3
@@ -334,7 +334,7 @@ contracts:
     return: { type: builtins.bytes, confidence: high }
     role: operation
     parameters:
-      - { index: 0, name: key, role: metadata-contributing, contributes: { property: keySize, derivation: argument_byte_length } }
+      - { index: 0, name: key, role: metadata-contributing, contributes: { property: keySize, derivation: argument_bit_length } }
       - { index: 2, name: digest, role: operation-determining, contributes: { property: algorithm, derivation: argument_value } }
   # compare_digest(a, b, /): constant-time comparison.
   - method: hmac.compare_digest

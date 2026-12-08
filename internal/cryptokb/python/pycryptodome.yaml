@@ -40,7 +40,7 @@ contracts:
         role: metadata-contributing
         contributes:
           property: keySize
-          derivation: argument_byte_length
+          derivation: argument_bit_length
       - index: 1
         name: mode
         role: operation-determining
@@ -58,7 +58,7 @@ contracts:
         role: metadata-contributing
         contributes:
           property: keySize
-          derivation: argument_byte_length
+          derivation: argument_bit_length
       - index: 1
         name: mode
         role: operation-determining
@@ -76,7 +76,7 @@ contracts:
         role: metadata-contributing
         contributes:
           property: keySize
-          derivation: argument_byte_length
+          derivation: argument_bit_length
       - index: 1
         name: mode
         role: operation-determining
@@ -143,7 +143,7 @@ contracts:
         role: metadata-contributing
         contributes:
           property: keySize
-          derivation: argument_byte_length
+          derivation: argument_bit_length
       - index: 1
         name: mode
         role: operation-determining
@@ -165,7 +165,7 @@ contracts:
         role: metadata-contributing
         contributes:
           property: keySize
-          derivation: argument_byte_length
+          derivation: argument_bit_length
       - index: 1
         name: mode
         role: operation-determining
@@ -190,7 +190,7 @@ contracts:
         role: metadata-contributing
         contributes:
           property: keySize
-          derivation: argument_byte_length
+          derivation: argument_bit_length
   - method: Crypto.Cipher.Salsa20.Salsa20Cipher.encrypt
     arity: 1
     return: { type: builtins.bytes, confidence: high }
@@ -701,7 +701,7 @@ contracts:
         role: metadata-contributing
         contributes:
           property: keySize
-          derivation: argument_byte_length
+          derivation: argument_bit_length
       - index: 1
         name: mode
         role: operation-determining
@@ -723,7 +723,7 @@ contracts:
         role: metadata-contributing
         contributes:
           property: keySize
-          derivation: argument_byte_length
+          derivation: argument_bit_length
       - index: 1
         name: mode
         role: operation-determining
@@ -745,7 +745,7 @@ contracts:
         role: metadata-contributing
         contributes:
           property: keySize
-          derivation: argument_byte_length
+          derivation: argument_bit_length
       - index: 1
         name: mode
         role: operation-determining
@@ -769,7 +769,7 @@ contracts:
         role: metadata-contributing
         contributes:
           property: keySize
-          derivation: argument_byte_length
+          derivation: argument_bit_length
   - method: Crypto.Cipher.ARC4.ARC4Cipher.encrypt
     arity: 1
     return: { type: builtins.bytes, confidence: high }
