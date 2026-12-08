@@ -11,10 +11,11 @@
   ],
   "properties": {
     "version": {
-      "const": "1.10",
+      "const": "1.11",
       "type": "string",
-      "description": "Version of the interim report schema (e.g., \"1.10\")",
+      "description": "Version of the interim report schema (e.g., \"1.11\")",
       "examples": [
+        "1.11",
         "1.10",
         "1.9",
         "1.8",

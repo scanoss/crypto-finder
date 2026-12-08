@@ -29,24 +29,24 @@ enforces both directions.
 
 | Id | Constant (in `github.com/scanoss/reach/graphfrag`) | Value today | Covers |
 |---|---|---|---|
-| Graph algorithm, Java and default | `GraphAlgoVersion` | `graph-algo-40` | Java and every ecosystem without its own id |
+| Graph algorithm, Java and default | `GraphAlgoVersion` | `graph-algo-45` | Java and every ecosystem without its own id |
 | Graph algorithm, C | `GraphAlgoVersionC` | `graph-algo-c-3` | C graphs |
 | Graph algorithm, C++ | `GraphAlgoVersionCPP` | `graph-algo-cpp-4` | C++ graphs |
-| Graph algorithm, Python | `GraphAlgoVersionPython` | `graph-algo-py-42` | Python graphs |
+| Graph algorithm, Python | `GraphAlgoVersionPython` | `graph-algo-py-46` | Python graphs |
 | Graph algorithm, Rust | `GraphAlgoVersionRust` | `graph-algo-rs-15` | Rust graphs |
-| Graph algorithm, Node | `GraphAlgoVersionNode` | `graph-algo-node-14` | JavaScript and TypeScript graphs |
-| Graph algorithm, Go | `GraphAlgoVersionGo` | `graph-algo-go-15` | Go graphs |
+| Graph algorithm, Node | `GraphAlgoVersionNode` | `graph-algo-node-16` | JavaScript and TypeScript graphs |
+| Graph algorithm, Go | `GraphAlgoVersionGo` | `graph-algo-go-18` | Go graphs |
 | Graph algorithm, Ruby | `GraphAlgoVersionRuby` | `graph-algo-rb-10` | Ruby graphs |
 | Graph algorithm, C# | `GraphAlgoVersionCSharp` | `graph-algo-cs-3` | C# graphs |
-| Graph-fragment schema | `SchemaVersion` | `graph-fragment-1.40` | The fragment wire format |
+| Graph-fragment schema | `SchemaVersion` | `graph-fragment-1.41` | The fragment wire format |
 | Callgraph schema | `CallgraphSchemaVersion` / `CallgraphInternedSchemaVersion` | `6.14` / `6.18` | The `--export-callgraph` contract (inlined / interned frames) |
-| Interim report format | `schema.InterimFormatVersion` (reach `cryptoreach/schema`) | `1.10` | The findings report |
+| Interim report format | `schema.InterimFormatVersion` (reach `cryptoreach/schema`) | `1.11` | The findings report |
 
 `graphfrag.GraphAlgoVersionFor(ecosystem)` returns the graph algorithm id of
 an ecosystem; a fragment without an ecosystem reads as Java. Consumers
 compare a stored graph with `GraphAlgoVersionForPurl(purl)`.
 
-The values above are those of the reach version `go.mod` requires (v0.36.0
+The values above are those of the reach version `go.mod` requires (v0.57.0
 when this was written); the constants are the source of truth.
 
 ## When to bump
