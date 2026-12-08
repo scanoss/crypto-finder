@@ -23,6 +23,7 @@ import (
 
 	"github.com/scanoss/crypto-finder/internal/entities"
 	"github.com/scanoss/crypto-finder/internal/oid"
+	"github.com/scanoss/crypto-finder/internal/pqc"
 )
 
 // AggregatedAsset represents a cryptographic asset with all its occurrences and detection methods.
@@ -50,6 +51,12 @@ type AggregatedAsset struct {
 
 	// ReferenceAsset holds one representative asset for extracting common metadata
 	ReferenceAsset *entities.CryptographicAsset
+
+	// Classical is the most severe classical security assessment among the
+	// grouped assets. It can differ within one group: the key size that
+	// decides an RSA status is not part of the aggregation key, so a 1024-bit
+	// use must not hide behind a 3072-bit one.
+	Classical *entities.ClassicalAssessment
 
 	// ReferenceFinding holds one representative finding for context
 	ReferenceFinding *entities.Finding
@@ -186,6 +193,8 @@ func (a *Aggregator) aggregateFindings(findings []entities.Finding) ([]Aggregate
 
 			// Merge this asset's crypto function into the group (deduped).
 			a.addCryptoFunctionIfNew(aggregated, asset)
+
+			aggregated.Classical = pqc.WorseClassical(aggregated.Classical, pqc.CurrentClassical(asset))
 		}
 	}
 

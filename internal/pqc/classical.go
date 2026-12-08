@@ -58,6 +58,28 @@ func CurrentClassical(asset *entities.CryptographicAsset) *entities.ClassicalAss
 	return ClassifyClassical(asset.Metadata)
 }
 
+// classicalRank orders statuses from least to most severe, as the dataset
+// does: a cited deprecation ranks above unassessed.
+var classicalRank = map[string]int{"acceptable": 0, "unassessed": 1, "deprecated": 2, "broken": 3}
+
+// WorseClassical returns the more severe of two assessments, a when they rank
+// the same. A nil assessment (no algorithm named) yields to any other, and a
+// status the ranking does not know to a known one.
+func WorseClassical(a, b *entities.ClassicalAssessment) *entities.ClassicalAssessment {
+	if b == nil {
+		return a
+	}
+	if a == nil {
+		return b
+	}
+	rankA, okA := classicalRank[a.Status]
+	rankB, okB := classicalRank[b.Status]
+	if okB && (!okA || rankB > rankA) {
+		return b
+	}
+	return a
+}
+
 // ClassicalProperties flattens a classical assessment into CBOM properties,
 // in a stable order, named like the PQC ones: scanoss:classicalStatus,
 // scanoss:classicalFamily, scanoss:classicalReason, one

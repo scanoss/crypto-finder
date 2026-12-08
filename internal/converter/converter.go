@@ -244,7 +244,7 @@ func (c *Converter) convertAggregatedAsset(aggregated *AggregatedAsset) (*cdx.Co
 	if aggregated.AssetType == AssetTypeAlgorithm || aggregated.AssetType == AssetTypeRelatedCryptoMaterial ||
 		aggregated.AssetType == AssetTypeProtocol {
 		addPQCProperties(baseComponent, aggregated.ReferenceAsset)
-		addClassicalProperties(baseComponent, aggregated.ReferenceAsset)
+		addClassicalProperties(baseComponent, aggregated)
 	}
 
 	if aggregated.AssetType == AssetTypeAlgorithm {
@@ -269,12 +269,16 @@ func addPQCProperties(component *cdx.Component, asset *entities.CryptographicAss
 	}
 }
 
-// addClassicalProperties writes the asset's classical security assessment
-// beside the PQC properties, under the same recompute rule: the report's own
-// when it is current, recomputed when an older dataset produced it or the
-// report predates scan format 1.11.
-func addClassicalProperties(component *cdx.Component, asset *entities.CryptographicAsset) {
-	for _, p := range pqc.ClassicalProperties(pqc.CurrentClassical(asset)) {
+// addClassicalProperties writes the group's classical security assessment
+// beside the PQC properties: the most severe among its assets, each under the
+// same recompute rule as PQC (the report's own when it is current, recomputed
+// when an older dataset produced it or the report predates scan format 1.11).
+func addClassicalProperties(component *cdx.Component, aggregated *AggregatedAsset) {
+	assessment := aggregated.Classical
+	if assessment == nil {
+		assessment = pqc.CurrentClassical(aggregated.ReferenceAsset)
+	}
+	for _, p := range pqc.ClassicalProperties(assessment) {
 		addCustomProperty(component, p.Name, p.Value)
 	}
 }
