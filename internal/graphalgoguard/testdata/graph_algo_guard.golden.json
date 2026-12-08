@@ -29,7 +29,7 @@
       "external_calls": 16
     },
     "java": {
-      "graph_algo_version": "graph-algo-42",
+      "graph_algo_version": "graph-algo-43",
       "sha256": "29d8966293b3ffd016b96b1750a3a73417525ec0884774d1de05d86f5c04e52b",
       "functions": 8,
       "internal_edges": 7,
