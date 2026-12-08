@@ -287,10 +287,37 @@ func TestAbsorbIntoConditionedMatches(t *testing.T) {
 	if got := len(report.Findings[0].CryptographicAssets); got != 2 {
 		t.Fatalf("deduplication kept %d assets, want the generic beside the conditioned match", got)
 	}
-	AbsorbIntoConditionedMatches(report)
+	AbsorbIntoConditionedMatches(report, nil)
 	got := describe(report.Findings[0].CryptographicAssets)
 	want := []string{"20-40 [jca.hash.sha-2 jca.hash.dynamic-message-digest] [algorithmName=SHA-256 algorithmPrimitive=hash assetType=algorithm parameterCondition=" + condition.Raw + "]"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got\n%q\nwant\n%q", got, want)
+	}
+}
+
+// An unresolved asset the conditioned step evaluated stays beside the native
+// match: the step kept it for a value it could not name.
+func TestAbsorbIntoConditionedMatches_SkipsEvaluatedAnchors(t *testing.T) {
+	condition, err := paramcondition.Parse(`param[0]~=^SHA-?256$`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	generic := callAsset(20, 40, "jca.hash.dynamic-message-digest", map[string]string{"assetType": "algorithm", "algorithmPrimitive": "hash"})
+	sha := callAsset(20, 40, "jca.hash.sha-2", map[string]string{
+		"assetType": "algorithm", "algorithmName": "SHA-256", "algorithmPrimitive": "hash", "parameterCondition": condition.Raw,
+	})
+	sha.ParameterConditions = []paramcondition.Condition{condition}
+	report := &entities.InterimReport{Findings: []entities.Finding{
+		{FilePath: "Evaluated.java", CryptographicAssets: []entities.CryptographicAsset{generic, sha}},
+		{FilePath: "Other.java", CryptographicAssets: []entities.CryptographicAsset{generic, sha}},
+	}}
+	AbsorbIntoConditionedMatches(report, func(filePath string, asset entities.CryptographicAsset) bool {
+		return filePath == "Evaluated.java" && asset.Rules[0].ID == "jca.hash.dynamic-message-digest"
+	})
+	if got := len(report.Findings[0].CryptographicAssets); got != 2 {
+		t.Errorf("evaluated finding kept %d assets, want the generic beside the conditioned match", got)
+	}
+	if got := len(report.Findings[1].CryptographicAssets); got != 1 {
+		t.Errorf("other finding kept %d assets, want the generic absorbed", got)
 	}
 }

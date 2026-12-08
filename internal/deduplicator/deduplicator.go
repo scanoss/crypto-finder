@@ -101,21 +101,29 @@ func deduplicateAssets(filePath string, assets []entities.CryptographicAsset) []
 		}
 	}
 
-	return absorbUnresolvedAssets(mergeSameCallAssets(deduplicated), false)
+	return absorbUnresolvedAssets(mergeSameCallAssets(deduplicated), false, nil)
 }
 
 // AbsorbIntoConditionedMatches drops the unresolved assets of report that a
 // native match of a conditioned rule on the same call resolves, as
-// DeduplicateInterimReport does for any other resolving asset. A scan whose
-// conditioned step does not run (no call graph) calls it: nothing would
-// specialize the unresolved asset or drop it once the values were named.
-func AbsorbIntoConditionedMatches(report *entities.InterimReport) {
+// DeduplicateInterimReport does for any other resolving asset. It runs after
+// the conditioned step, or in its place when no call graph is built, and
+// leaves alone every unresolved asset evaluated reports: the conditioned step
+// specialized that asset per value and kept it only for a value it could not
+// name. Any other one (a scan without a call graph, an ecosystem the graph
+// passes do not cover, an anchor the step found no call for) nothing would
+// specialize or drop. evaluated may be nil.
+func AbsorbIntoConditionedMatches(report *entities.InterimReport, evaluated func(filePath string, asset entities.CryptographicAsset) bool) {
 	if report == nil {
 		return
 	}
 	for i := range report.Findings {
 		finding := &report.Findings[i]
-		finding.CryptographicAssets = absorbUnresolvedAssets(finding.CryptographicAssets, true)
+		var skip func(entities.CryptographicAsset) bool
+		if evaluated != nil {
+			skip = func(asset entities.CryptographicAsset) bool { return evaluated(finding.FilePath, asset) }
+		}
+		finding.CryptographicAssets = absorbUnresolvedAssets(finding.CryptographicAssets, true, skip)
 	}
 }
 
@@ -157,14 +165,15 @@ func splitByCall(assets []entities.CryptographicAsset) [][]entities.Cryptographi
 // others (a Java enum accessor over every constant). The unresolved asset is
 // then the anchor the conditioned step specializes per value, and it drops the
 // anchor itself once the values it names account for every route. With
-// conditioned set the conditioned step will not run (AbsorbIntoConditionedMatches),
-// and such a match absorbs the unresolved asset as any other would.
-func absorbUnresolvedAssets(assets []entities.CryptographicAsset, conditioned bool) []entities.CryptographicAsset {
+// conditioned set the conditioned step has run or will not (AbsorbIntoConditionedMatches),
+// and such a match absorbs the unresolved asset as any other would, unless
+// skip reports that the step evaluated it.
+func absorbUnresolvedAssets(assets []entities.CryptographicAsset, conditioned bool, skip func(entities.CryptographicAsset) bool) []entities.CryptographicAsset {
 	kept := make([]entities.CryptographicAsset, 0, len(assets))
 	absorbed := make([]bool, len(assets))
 	for i := range assets {
 		asset := &assets[i]
-		if !unresolvedCall(*asset) {
+		if !unresolvedCall(*asset) || (skip != nil && skip(*asset)) {
 			continue
 		}
 		j := slices.IndexFunc(assets, func(other entities.CryptographicAsset) bool {

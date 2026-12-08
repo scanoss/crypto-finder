@@ -257,6 +257,43 @@ func TestMaterializeConditionedFindings_JavaValueSetWithNull(t *testing.T) {
 	}
 }
 
+// The step records the anchors it evaluated, the ones whose call it found and
+// decided on, so the deduplicator leaves those alone and absorbs only the rest.
+func TestMaterializeConditionedFindingsTracked_RecordsEvaluatedAnchors(t *testing.T) {
+	t.Parallel()
+
+	dir := writeSourceTree(t, map[string]string{
+		"lib/jws/Alg.java": "package lib.jws;\npublic enum Alg {\n" +
+			"    NONE(null),\n    RS256(\"SHA256withRSA\");\n" +
+			"    private final String jcaName;\n    Alg(String jcaName) { this.jcaName = jcaName; }\n" +
+			"    public String getJcaName() { return jcaName; }\n}\n",
+		"app/Sign.java": "package app;\nimport java.security.Signature;\nimport lib.jws.Alg;\npublic class Sign {\n" +
+			"    void any(Alg alg) throws Exception { Signature.getInstance(alg.getJcaName()); }\n" +
+			"    String noCall = \"Signature.getInstance\";\n}\n",
+	})
+	graph, err := callgraph.NewBuilderForEcosystem("java", callgraph.NewJavaParser()).
+		BuildFromDirectories([]callgraph.PackageDir{{Dir: dir, ImportPath: "com.app:app"}}, nil)
+	if err != nil {
+		t.Fatalf("BuildFromDirectories: %v", err)
+	}
+	rules := writeConditionedRules(t, javaSignatureSetRules)
+	for _, tt := range []struct {
+		match         string
+		wantEvaluated bool
+	}{
+		{"Signature.getInstance(alg.getJcaName())", true},
+		{"\"Signature.getInstance\"", false},
+	} {
+		report := namedValueAnchor(t, dir, "app/Sign.java", tt.match, "java.sig.dynamic", "java", "java.security.Signature.getInstance")
+		generic := report.Findings[0].CryptographicAssets[0]
+		evaluated := ConditionedAnchors{}
+		MaterializeConditionedFindingsTracked(report, &engine.DepScanResult{CallGraph: graph, Ecosystem: "java", ProjectRoot: dir, RootModule: "com.app:app"}, []string{rules}, evaluated)
+		if got := evaluated.Evaluated(report.Findings[0].FilePath, generic); got != tt.wantEvaluated {
+			t.Errorf("%s: evaluated = %v, want %v", tt.match, got, tt.wantEvaluated)
+		}
+	}
+}
+
 // Invented Mac rules: one matching the one-argument call, one only the call
 // that names a provider. A value set specializes a call with the rules whose
 // pattern takes its argument count, not every rule of the callee.

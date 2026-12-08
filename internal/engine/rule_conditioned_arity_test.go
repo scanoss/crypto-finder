@@ -69,4 +69,8 @@ func TestRuleCryptoArities(t *testing.T) {
 	if got := ruleCryptoArities(rule); got != nil {
 		t.Errorf("arities = %v, want nil when a pattern's count is unknown", got)
 	}
+	keyless := &ruleCryptoYAML{PatternEither: []rulePatternYAML{{Pattern: `Mac.getInstance($A, "BC")`}, {Pattern: `"HmacSHA256"`}}}
+	if got := ruleCryptoArities(keyless); got != nil {
+		t.Errorf("arities = %v, want nil when a pattern gives no callee key", got)
+	}
 }

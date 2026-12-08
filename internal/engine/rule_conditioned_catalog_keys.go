@@ -69,7 +69,8 @@ type catalogKeys struct {
 	ordered []string
 	seen    map[string]struct{}
 	// arities are the argument counts of the patterns that gave keys
-	// (callPatternArity); arityUnknown is set when one could not be read.
+	// (callPatternArity); arityUnknown is set when one could not be read or
+	// a pattern gave no key.
 	arities      []string
 	arityUnknown bool
 }
@@ -98,7 +99,14 @@ func (k *catalogKeys) conjunction(ops []rulePatternYAML, names metavariableNames
 
 func (k *catalogKeys) pattern(pattern string, names metavariableNames) {
 	keys := patternCalleeKeys(pattern, names)
-	if len(keys) > 0 {
+	switch {
+	case len(keys) == 0:
+		// A pattern that gives no key may still match a call of any
+		// argument count, so the rule's arities cannot bound it.
+		if strings.TrimSpace(pattern) != "" {
+			k.arityUnknown = true
+		}
+	default:
 		if arity, ok := callPatternArity(pattern); !ok {
 			k.arityUnknown = true
 		} else if !slices.Contains(k.arities, arity) {

@@ -683,7 +683,7 @@ func (m *inProcessMiner) Mine(ctx context.Context, dir string, typeJARs []string
 		return nil, nil, fmt.Errorf("build call graph: %w", err)
 	}
 	if passes := ruleGraphPassResults(result); len(passes) > 0 {
-		if err := runRuleGraphPasses(nil, "", m.rules, report, passes); err != nil {
+		if err := runRuleGraphPasses(nil, "", m.rules, report, passes, nil); err != nil {
 			return nil, nil, err
 		}
 	}

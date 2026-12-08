@@ -1361,14 +1361,20 @@ func runScan(cmd *cobra.Command, args []string) (runErr error) {
 
 	passResults := ruleGraphPassResults(callGraphResult)
 	graphPasses := len(passResults) > 0
+	evaluated := scanutil.ConditionedAnchors{}
 	if graphPasses {
-		if err := runRuleGraphPasses(progress, passParent, rulesManager, report, passResults); err != nil {
+		if err := runRuleGraphPasses(progress, passParent, rulesManager, report, passResults, evaluated); err != nil {
 			return err
 		}
-	} else if !scanNoDedup {
-		// No conditioned step runs to specialize a generic asset or drop it,
-		// so a conditioned rule's native match on its call absorbs it.
-		deduplicator.AbsorbIntoConditionedMatches(report)
+	}
+	if !scanNoDedup {
+		// A generic asset of the project's own code the conditioned step did
+		// not evaluate (no call graph, an ecosystem the passes do not cover, no
+		// call found for it) nothing specializes or drops, so a conditioned
+		// rule's native match on its call absorbs it. A dependency's assets
+		// were specialized where its findings were mined, and the generic one
+		// left there stands for a value no rule names.
+		deduplicator.AbsorbIntoConditionedMatches(report, settledConditionedAnchor(evaluated))
 	}
 
 	// Finalize all non-OID report metadata before preparation. The resolved
@@ -1544,7 +1550,16 @@ func ruleGraphPassResults(primary *engine.DepScanResult) []*engine.DepScanResult
 // each pass once. A pass resolves a finding through the function containing
 // its file in the graph, so a graph only adds to the findings of its own
 // ecosystem, and conditioned findings already present are not added twice.
-func runRuleGraphPasses(progress *scanutil.ProgressWriter, parent string, rulesManager *rules.Manager, report *entities.InterimReport, results []*engine.DepScanResult) error {
+// settledConditionedAnchor reports the generic assets whose specialization is
+// already decided: the ones the conditioned step evaluated, and every
+// dependency asset, which the step that mined the dependency decided on.
+func settledConditionedAnchor(evaluated scanutil.ConditionedAnchors) func(string, entities.CryptographicAsset) bool {
+	return func(filePath string, asset entities.CryptographicAsset) bool {
+		return asset.DependencyInfo != nil || evaluated.Evaluated(filePath, asset)
+	}
+}
+
+func runRuleGraphPasses(progress *scanutil.ProgressWriter, parent string, rulesManager *rules.Manager, report *entities.InterimReport, results []*engine.DepScanResult, evaluated scanutil.ConditionedAnchors) error {
 	rulePaths, loadErr := rulesManager.Load()
 	if loadErr != nil {
 		log.Debug().
@@ -1568,7 +1583,7 @@ func runRuleGraphPasses(progress *scanutil.ProgressWriter, parent string, rulesM
 	// report as one progress phase.
 	return runScanPhase(progress, "conditioned_findings", parent, func() error {
 		for _, result := range results {
-			scanutil.MaterializeConditionedFindings(report, result, rulePaths)
+			scanutil.MaterializeConditionedFindingsTracked(report, result, rulePaths, evaluated)
 			scanutil.MaterializeRelatedMaterial(report, result)
 		}
 		return nil

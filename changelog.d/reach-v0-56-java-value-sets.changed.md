@@ -11,4 +11,6 @@
   enum constant that passes `null` (which never names an algorithm), or the
   analysis cannot bound the argument completely. Stored Java graphs under
   `graph-algo-43` are re-mined.
-- The interim report is now format `1.11` (reach v0.57.0).
+- The interim report now declares format `1.11` (reach v0.57.0). The optional
+  field that version allows is not written yet, so reports are otherwise
+  unchanged.
