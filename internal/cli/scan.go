@@ -39,6 +39,7 @@ import (
 	api "github.com/scanoss/crypto-finder/internal/api"
 	"github.com/scanoss/crypto-finder/internal/cache"
 	"github.com/scanoss/crypto-finder/internal/config"
+	"github.com/scanoss/crypto-finder/internal/deduplicator"
 
 	// The callgraph engine embeds no knowledge; importing cryptokb installs
 	// the crypto KB as its contracts source.
@@ -1364,6 +1365,10 @@ func runScan(cmd *cobra.Command, args []string) (runErr error) {
 		if err := runRuleGraphPasses(progress, passParent, rulesManager, report, passResults); err != nil {
 			return err
 		}
+	} else if !scanNoDedup {
+		// No conditioned step runs to specialize a generic asset or drop it,
+		// so a conditioned rule's native match on its call absorbs it.
+		deduplicator.AbsorbIntoConditionedMatches(report)
 	}
 
 	// Finalize all non-OID report metadata before preparation. The resolved

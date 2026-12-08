@@ -269,3 +269,28 @@ func TestDeduplicate_UnresolvedCallKeptBesideConditionedMatch(t *testing.T) {
 		t.Fatalf("got\n%q\nwant\n%q", got, want)
 	}
 }
+
+// A scan without a call graph runs no conditioned step, so a conditioned
+// rule's native match absorbs the generic asset of its call, as before.
+func TestAbsorbIntoConditionedMatches(t *testing.T) {
+	condition, err := paramcondition.Parse(`param[0]~=^SHA-?256$`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	generic := callAsset(20, 40, "jca.hash.dynamic-message-digest", map[string]string{"assetType": "algorithm", "algorithmPrimitive": "hash"})
+	sha := callAsset(20, 40, "jca.hash.sha-2", map[string]string{
+		"assetType": "algorithm", "algorithmName": "SHA-256", "algorithmPrimitive": "hash", "parameterCondition": condition.Raw,
+	})
+	sha.ParameterConditions = []paramcondition.Condition{condition}
+	report := &entities.InterimReport{Findings: []entities.Finding{{FilePath: "Crypto.java", CryptographicAssets: []entities.CryptographicAsset{generic, sha}}}}
+	DeduplicateInterimReport(report)
+	if got := len(report.Findings[0].CryptographicAssets); got != 2 {
+		t.Fatalf("deduplication kept %d assets, want the generic beside the conditioned match", got)
+	}
+	AbsorbIntoConditionedMatches(report)
+	got := describe(report.Findings[0].CryptographicAssets)
+	want := []string{"20-40 [jca.hash.sha-2 jca.hash.dynamic-message-digest] [algorithmName=SHA-256 algorithmPrimitive=hash assetType=algorithm parameterCondition=" + condition.Raw + "]"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got\n%q\nwant\n%q", got, want)
+	}
+}

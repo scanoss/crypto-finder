@@ -101,7 +101,22 @@ func deduplicateAssets(filePath string, assets []entities.CryptographicAsset) []
 		}
 	}
 
-	return absorbUnresolvedAssets(mergeSameCallAssets(deduplicated))
+	return absorbUnresolvedAssets(mergeSameCallAssets(deduplicated), false)
+}
+
+// AbsorbIntoConditionedMatches drops the unresolved assets of report that a
+// native match of a conditioned rule on the same call resolves, as
+// DeduplicateInterimReport does for any other resolving asset. A scan whose
+// conditioned step does not run (no call graph) calls it: nothing would
+// specialize the unresolved asset or drop it once the values were named.
+func AbsorbIntoConditionedMatches(report *entities.InterimReport) {
+	if report == nil {
+		return
+	}
+	for i := range report.Findings {
+		finding := &report.Findings[i]
+		finding.CryptographicAssets = absorbUnresolvedAssets(finding.CryptographicAssets, true)
+	}
 }
 
 // splitByCall partitions assets of one identity on the same lines into the
@@ -141,8 +156,10 @@ func splitByCall(assets []entities.CryptographicAsset) [][]entities.Cryptographi
 // algorithm of one value the argument may hold, and the argument may hold
 // others (a Java enum accessor over every constant). The unresolved asset is
 // then the anchor the conditioned step specializes per value, and it drops the
-// anchor itself once the values it names account for every route.
-func absorbUnresolvedAssets(assets []entities.CryptographicAsset) []entities.CryptographicAsset {
+// anchor itself once the values it names account for every route. With
+// conditioned set the conditioned step will not run (AbsorbIntoConditionedMatches),
+// and such a match absorbs the unresolved asset as any other would.
+func absorbUnresolvedAssets(assets []entities.CryptographicAsset, conditioned bool) []entities.CryptographicAsset {
 	kept := make([]entities.CryptographicAsset, 0, len(assets))
 	absorbed := make([]bool, len(assets))
 	for i := range assets {
@@ -151,7 +168,7 @@ func absorbUnresolvedAssets(assets []entities.CryptographicAsset) []entities.Cry
 			continue
 		}
 		j := slices.IndexFunc(assets, func(other entities.CryptographicAsset) bool {
-			return resolvesCall(other) && sameCall(*asset, other) &&
+			return resolvesCall(other, conditioned) && sameCall(*asset, other) &&
 				(nestedIn(*asset, other) || compatiblePrimitives(*asset, other))
 		})
 		if j < 0 {
@@ -206,12 +223,16 @@ func nestedIn(inner, outer entities.CryptographicAsset) bool {
 }
 
 // resolvesCall reports whether the asset names the algorithm a call creates.
-func resolvesCall(asset entities.CryptographicAsset) bool {
+// A native match of a conditioned rule counts only when conditioned is set.
+func resolvesCall(asset entities.CryptographicAsset, conditioned bool) bool {
+	if len(asset.ParameterConditions) > 0 && !conditioned {
+		return false
+	}
 	switch asset.Metadata["assetType"] {
 	case assetTypeAlgorithm:
-		return resolvesAlgorithm(asset) && len(asset.ParameterConditions) == 0
+		return resolvesAlgorithm(asset)
 	case assetTypeRelatedCryptoMaterial:
-		return keyMaterial(asset) && asset.Metadata["materialAlgorithm"] != "" && len(asset.ParameterConditions) == 0
+		return keyMaterial(asset) && asset.Metadata["materialAlgorithm"] != ""
 	default:
 		return false
 	}
