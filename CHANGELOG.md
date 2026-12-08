@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-08
+### Added
+- Every algorithm and key finding now carries its classical security status beside the PQC classification, so MD5 reads `broken` instead of only `not_applicable` to PQC. The interim report (schema `1.11`) adds `classical` to the asset: `status` (`broken`, `deprecated`, `acceptable` or `unassessed`), `family`, `reason`, `citations` (`document`, `section`, `url`; never empty on `broken` or `deprecated`), `missing` (`key_bits`, `curve` or `identity`, the facts the finding did not carry) and `dataset_version`. A CBOM carries the same values as `scanoss:classicalStatus`, `scanoss:classicalFamily`, `scanoss:classicalReason`, `scanoss:classicalCitation` (one per source), `scanoss:classicalMissing` and `scanoss:classicalDatasetVersion`; a component that groups several findings (an RSA key of 1024 bits in one file and 3072 in another) carries the most severe status among them. A key size is read from `keyLength` or `materialSize` and never guessed: an RSA finding without one is `unassessed` with `key_bits` missing. Data from the PQC dataset `1.6.0`.
+### Changed
+- A Java crypto call whose algorithm argument is one of a finite set of
+  strings is now reported once per value: a getter whose field a subclass
+  constructor passes up through `super(...)` from literals, including through
+  overloaded constructors of the same arity, an enum accessor on a receiver
+  that may be any constant (`alg.getJcaName()`), nested enums included, or a
+  string concatenation of such a set with literals
+  (`"PBKDF2With" + prf.getName()`). Each value is checked against the rule's
+  argument condition like a literal, so these calls now carry an algorithm
+  name instead of only a generic entry. The generic entry stays whenever a
+  value of the set is not named by a rule, such as an enum constant that
+  passes `null` (which never names an algorithm), or the analysis cannot
+  bound the argument completely.
+### Fixed
+- In a scan that builds a call graph (`--scan-dependencies`,
+  `--export-callgraph`, `--export-graph-fragment`), a call whose algorithm
+  argument may hold several values no longer loses its generic entry when a
+  rule matched one of them during the scan itself (a dynamic
+  `Signature.getInstance(alg.getJcaName())` reported as ECDSA only): the
+  generic entry is kept until every value is named, and a `null` value never
+  names an algorithm. A call the call graph does not cover (a scan without
+  one, another language, a call it cannot locate) is reported as before.
+- In the scanned project's own code, an argument value resolved across files
+  is no longer reported under a rule whose pattern passes a different number
+  of arguments: a one-argument `Mac.getInstance(name)` is no longer also
+  reported as the provider form `Mac.getInstance(name, "BC")`. Card files
+  record each conditioned rule's argument counts (`conditioned.arities`); a
+  card file exported before this keeps the previous behavior.
+
 ## [1.4.0] - 2026-12-08
 ### Changed
 - Java graphs are now `graph-algo-43` (reach v0.55.0): the constructors of
