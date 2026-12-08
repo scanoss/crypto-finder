@@ -12,7 +12,7 @@ require (
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/pterm/pterm v0.12.82
 	github.com/rs/zerolog v1.34.0
-	github.com/scanoss/crypto-pqc-dataset v1.5.0
+	github.com/scanoss/crypto-pqc-dataset v1.6.0
 	github.com/scanoss/reach v0.58.0
 	github.com/scanoss/scanoss.go v0.12.1-0.20261020065749-c1c6ba0935d6
 	github.com/spf13/cobra v1.10.2

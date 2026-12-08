@@ -20,12 +20,14 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	cdx "github.com/CycloneDX/cyclonedx-go"
 
 	"github.com/scanoss/crypto-finder/internal/entities"
 	"github.com/scanoss/crypto-finder/internal/oid"
+	"github.com/scanoss/crypto-finder/internal/pqc"
 )
 
 func preparedReport(t *testing.T, report *entities.InterimReport) *oid.ResolvedReport {
@@ -827,6 +829,107 @@ func TestConverter_ConvertRecomputesOlderReportPQC(t *testing.T) {
 		}
 		if properties := propertyValues(&component); properties["scanoss:pqcStatus"] != "vulnerable" || properties["scanoss:pqcDatasetVersion"] == "0.1.0" {
 			t.Errorf("properties = %v, want a recomputed classification", properties)
+		}
+	}
+}
+
+// The CBOM carries the classical assessment beside the PQC one: MD5 is
+// not_applicable to PQC and broken, with the sources that say so.
+func TestConverter_ConvertClassicalProperties(t *testing.T) {
+	report := loadFixture(t, "all_asset_types.json")
+	report.Findings[0].CryptographicAssets[0].Metadata = map[string]string{
+		"assetType": "algorithm", "algorithmPrimitive": "hash", "algorithmFamily": "MD5", "algorithmName": "MD5",
+	}
+	bom, err := NewConverter().Convert(preparedReport(t, report))
+	if err != nil {
+		t.Fatalf("Convert() unexpected error: %v", err)
+	}
+	found := false
+	for _, component := range *bom.Components {
+		properties := propertyValues(&component)
+		if component.CryptoProperties.AssetType != cdx.CryptoAssetTypeAlgorithm {
+			if _, ok := properties["scanoss:classicalStatus"]; ok {
+				t.Errorf("%s %s assessed: %v", component.CryptoProperties.AssetType, component.Name, properties)
+			}
+			continue
+		}
+		found = true
+		if properties["scanoss:pqcStatus"] != "not_applicable" || properties["scanoss:classicalStatus"] != "broken" ||
+			properties["scanoss:classicalFamily"] != "MD5" || !strings.Contains(properties["scanoss:classicalCitation"], "https://") ||
+			properties["scanoss:classicalDatasetVersion"] == "" {
+			t.Errorf("MD5 properties = %v", properties)
+		}
+	}
+	if !found {
+		t.Fatal("no algorithm component")
+	}
+}
+
+// A report from an older dataset (or from before schema 1.11) is assessed
+// again; a current one is kept.
+func TestConverter_ConvertClassicalRecomputeRule(t *testing.T) {
+	for _, tc := range []struct {
+		carried *entities.ClassicalAssessment
+		want    string
+	}{
+		{nil, "broken"},
+		{&entities.ClassicalAssessment{Status: "acceptable", DatasetVersion: "0.1.0"}, "broken"},
+		{&entities.ClassicalAssessment{Status: "kept", DatasetVersion: "99.0.0"}, "kept"},
+	} {
+		report := loadFixture(t, "all_asset_types.json")
+		asset := &report.Findings[0].CryptographicAssets[0]
+		asset.Metadata = map[string]string{"assetType": "algorithm", "algorithmPrimitive": "hash", "algorithmFamily": "MD5"}
+		asset.Classical = tc.carried
+		bom, err := NewConverter().Convert(preparedReport(t, report))
+		if err != nil {
+			t.Fatalf("Convert() unexpected error: %v", err)
+		}
+		for _, component := range *bom.Components {
+			if component.CryptoProperties.AssetType != cdx.CryptoAssetTypeAlgorithm {
+				continue
+			}
+			if got := propertyValues(&component)["scanoss:classicalStatus"]; got != tc.want {
+				t.Errorf("carried %+v: status %q, want %q", tc.carried, got, tc.want)
+			}
+		}
+	}
+}
+
+// Key size decides an RSA status but not the component an asset joins, so a
+// group of differently sized keys reports its most severe status, in either
+// finding order.
+func TestConverter_ConvertClassicalWorstOfGroup(t *testing.T) {
+	rsa := func(bits string) map[string]string {
+		return map[string]string{
+			"assetType": "algorithm", "algorithmPrimitive": "pke", "algorithmFamily": "RSA", "algorithmName": "RSA", "keyLength": bits,
+		}
+	}
+	strong, weak := pqc.ClassifyClassical(rsa("3072")), pqc.ClassifyClassical(rsa("1024"))
+	if strong == nil || weak == nil || strong.Status != "acceptable" || weak.Status == "acceptable" {
+		t.Fatalf("dataset assessments: 3072 %+v, 1024 %+v", strong, weak)
+	}
+	for _, sizes := range [][2]string{{"3072", "1024"}, {"1024", "3072"}} {
+		report := loadFixture(t, "all_asset_types.json")
+		first := report.Findings[0]
+		first.CryptographicAssets = []entities.CryptographicAsset{first.CryptographicAssets[0]}
+		first.CryptographicAssets[0].Metadata = rsa(sizes[0])
+		second := first
+		second.FilePath = "src/Other.java"
+		second.CryptographicAssets = []entities.CryptographicAsset{first.CryptographicAssets[0]}
+		second.CryptographicAssets[0].Metadata = rsa(sizes[1])
+		report.Findings = []entities.Finding{first, second}
+		bom, err := NewConverter().Convert(preparedReport(t, report))
+		if err != nil {
+			t.Fatalf("Convert() unexpected error: %v", err)
+		}
+		var statuses []string
+		for _, component := range *bom.Components {
+			if component.CryptoProperties.AssetType == cdx.CryptoAssetTypeAlgorithm {
+				statuses = append(statuses, propertyValues(&component)["scanoss:classicalStatus"])
+			}
+		}
+		if len(statuses) != 1 || statuses[0] != weak.Status {
+			t.Errorf("sizes %v: algorithm statuses %v, want one %q", sizes, statuses, weak.Status)
 		}
 	}
 }

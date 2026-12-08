@@ -219,7 +219,7 @@
         },
         "classical": {
           "$ref": "#/definitions/ClassicalAssessment",
-          "description": "Classical security of an asset that names an algorithm, from the same dataset as pqc (v1.11+): whether attacks that need no quantum computer, or the authorities that track them, already rule it out. Independent of pqc. Absent when not assessed."
+          "description": "Classical security of an asset that names an algorithm, from the same dataset (v1.11+): whether attacks that need no quantum computer, or the authorities that track them, already rule it out. Independent of pqc: MD5 is not_applicable to PQC and broken. Absent on an asset that names no algorithm."
         }
       },
       "oneOf": [
@@ -456,6 +456,67 @@
         }
       }
     },
+    "ClassicalAssessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "dataset_version"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "description": "broken, deprecated, acceptable or unassessed; new values may appear. broken: a published practical attack on the property the algorithm is used for. deprecated: a cited authority disallows it or restricts it to legacy use. unassessed: the dataset does not know the algorithm or needs a fact the asset does not carry (see missing)."
+        },
+        "family": {
+          "type": "string",
+          "description": "Dataset family whose rule decided the status: the most severe algorithm the asset names."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why, in English."
+        },
+        "citations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ClassicalCitation"
+          },
+          "description": "Sources the status rests on; never empty when the status is broken or deprecated."
+        },
+        "missing": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Facts an algorithm in the asset needed and the asset did not carry: key_bits, curve or identity. On an unassessed asset it says why; beside a deprecated one it says the status is a lower bound."
+        },
+        "dataset_version": {
+          "type": "string",
+          "description": "PQC dataset version that produced the assessment."
+        }
+      }
+    },
+    "ClassicalCitation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "document"
+      ],
+      "properties": {
+        "document": {
+          "type": "string",
+          "description": "The source, such as an RFC or a NIST publication."
+        },
+        "section": {
+          "type": "string",
+          "description": "The part of the document that says so; absent when the whole document is cited."
+        },
+        "url": {
+          "type": "string",
+          "description": "Link to the document."
+        }
+      }
+    },
     "PQCDeadline": {
       "type": "object",
       "additionalProperties": false,
@@ -483,67 +544,6 @@
         "citation": {
           "type": "string",
           "description": "What the source states, with its table or section."
-        }
-      }
-    },
-    "ClassicalAssessment": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "status",
-        "dataset_version"
-      ],
-      "properties": {
-        "status": {
-          "type": "string",
-          "description": "broken, deprecated, acceptable or unassessed; new values may appear."
-        },
-        "family": {
-          "type": "string",
-          "description": "Dataset family whose rule decided the status: the most severe algorithm the asset names. Absent when no family is known."
-        },
-        "reason": {
-          "type": "string",
-          "description": "Why, in English."
-        },
-        "citations": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/ClassicalCitation"
-          },
-          "description": "Sources a broken or deprecated status rests on; never empty for those statuses."
-        },
-        "missing": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Facts an algorithm in the asset needed and the asset did not carry (key_bits, curve, identity). On an unassessed asset it says why; beside a deprecated one it says the status is a lower bound."
-        },
-        "dataset_version": {
-          "type": "string",
-          "description": "Dataset version that produced the assessment."
-        }
-      }
-    },
-    "ClassicalCitation": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "document"
-      ],
-      "properties": {
-        "document": {
-          "type": "string",
-          "description": "The source, such as an RFC or a NIST publication."
-        },
-        "section": {
-          "type": "string",
-          "description": "Part of the document that says so; absent when the whole document is cited."
-        },
-        "url": {
-          "type": "string",
-          "description": "Link to the document."
         }
       }
     }

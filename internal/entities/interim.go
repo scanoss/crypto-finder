@@ -47,4 +47,10 @@ type (
 
 	// PQCDeadline is one source's cited schedule for a family.
 	PQCDeadline = schema.PQCDeadline
+
+	// ClassicalAssessment is an asset's classical security (v1.11+).
+	ClassicalAssessment = schema.ClassicalAssessment
+
+	// ClassicalCitation is one source a classical status rests on.
+	ClassicalCitation = schema.ClassicalCitation
 )

@@ -14,7 +14,8 @@
 // along with this program; if not, write to the Free Software
 // Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
 
-// Package pqc writes the shared PQC dataset's classification onto scan output.
+// Package pqc writes the shared PQC dataset's post-quantum classification and
+// classical security assessment onto scan output.
 package pqc
 
 import (
@@ -182,7 +183,8 @@ func libraryVersion(asset *entities.CryptographicAsset) (id, version string) {
 	return "", ""
 }
 
-// Annotate sets the classification of every asset that names an algorithm.
+// Annotate sets the post-quantum classification and the classical security
+// assessment of every asset that names an algorithm.
 func Annotate(report *oid.ResolvedReport) {
 	if report == nil {
 		return
@@ -194,6 +196,7 @@ func Annotate(report *oid.ResolvedReport) {
 			if assets[j].PQC == nil {
 				assets[j].PQC = classifyFromDefaultGroups(&assets[j])
 			}
+			assets[j].Classical = ClassifyClassical(assets[j].Metadata)
 		}
 	}
 }

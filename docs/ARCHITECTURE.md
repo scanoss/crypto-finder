@@ -87,7 +87,7 @@ stage ([ERROR_CODES.md](ERROR_CODES.md)).
 | `oid` | Exact, registered OIDs only |
 | `output` | Writers: interim JSON, CycloneDX; stdout or file |
 | `parsememo` | Memo of parsed local card files across runs, keyed by content and binary |
-| `pqc` | Writes the PQC dataset's classification onto output |
+| `pqc` | Writes the PQC dataset's post-quantum classification and classical security assessment onto output |
 | `rules` | Rule sources: remote, local files and directories, merge |
 | `ruleset` | Leased ruleset bundle format and lease verification |
 | `scan` | Shared scan utilities: flag validation, reachability and fragment export, supporting calls |
