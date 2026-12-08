@@ -1361,20 +1361,8 @@ func runScan(cmd *cobra.Command, args []string) (runErr error) {
 
 	passResults := ruleGraphPassResults(callGraphResult)
 	graphPasses := len(passResults) > 0
-	evaluated := scanutil.ConditionedAnchors{}
-	if graphPasses {
-		if err := runRuleGraphPasses(progress, passParent, rulesManager, report, passResults, evaluated); err != nil {
-			return err
-		}
-	}
-	if !scanNoDedup {
-		// A generic asset of the project's own code the conditioned step did
-		// not evaluate (no call graph, an ecosystem the passes do not cover, no
-		// call found for it) nothing specializes or drops, so a conditioned
-		// rule's native match on its call absorbs it. A dependency's assets
-		// were specialized where its findings were mined, and the generic one
-		// left there stands for a value no rule names.
-		deduplicator.AbsorbIntoConditionedMatches(report, settledConditionedAnchor(evaluated))
+	if err := joinRulesOntoGraphs(progress, passParent, rulesManager, report, passResults, !scanNoDedup); err != nil {
+		return err
 	}
 
 	// Finalize all non-OID report metadata before preparation. The resolved
@@ -1546,10 +1534,27 @@ func ruleGraphPassResults(primary *engine.DepScanResult) []*engine.DepScanResult
 	return out
 }
 
-// runRuleGraphPasses runs each pass over every graph in results, reporting
-// each pass once. A pass resolves a finding through the function containing
-// its file in the graph, so a graph only adds to the findings of its own
-// ecosystem, and conditioned findings already present are not added twice.
+// joinRulesOntoGraphs runs the rule graph passes over results, when there are
+// any, and then, when absorb is set, lets a conditioned rule's native match on
+// a call absorb each generic asset of that call the conditioned step did not
+// evaluate (no call graph, an ecosystem the passes do not cover, no call found
+// for it): nothing else would specialize or drop it. scan, annotate and the
+// offline miner all run it, so the three give the same assets for one call.
+// A dependency's assets were specialized where its findings were mined, and
+// the generic one left there stands for a value no rule names.
+func joinRulesOntoGraphs(progress *scanutil.ProgressWriter, parent string, rulesManager *rules.Manager, report *entities.InterimReport, results []*engine.DepScanResult, absorb bool) error {
+	evaluated := scanutil.ConditionedAnchors{}
+	if len(results) > 0 {
+		if err := runRuleGraphPasses(progress, parent, rulesManager, report, results, evaluated); err != nil {
+			return err
+		}
+	}
+	if absorb {
+		deduplicator.AbsorbIntoConditionedMatches(report, settledConditionedAnchor(evaluated))
+	}
+	return nil
+}
+
 // settledConditionedAnchor reports the generic assets whose specialization is
 // already decided: the ones the conditioned step evaluated, and every
 // dependency asset, which the step that mined the dependency decided on.
@@ -1559,6 +1564,10 @@ func settledConditionedAnchor(evaluated scanutil.ConditionedAnchors) func(string
 	}
 }
 
+// runRuleGraphPasses runs each pass over every graph in results, reporting
+// each pass once. A pass resolves a finding through the function containing
+// its file in the graph, so a graph only adds to the findings of its own
+// ecosystem, and conditioned findings already present are not added twice.
 func runRuleGraphPasses(progress *scanutil.ProgressWriter, parent string, rulesManager *rules.Manager, report *entities.InterimReport, results []*engine.DepScanResult, evaluated scanutil.ConditionedAnchors) error {
 	rulePaths, loadErr := rulesManager.Load()
 	if loadErr != nil {
