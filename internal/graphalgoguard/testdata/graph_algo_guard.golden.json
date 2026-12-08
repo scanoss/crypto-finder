@@ -36,7 +36,7 @@
       "external_calls": 11
     },
     "node": {
-      "graph_algo_version": "graph-algo-node-16",
+      "graph_algo_version": "graph-algo-node-17",
       "sha256": "2045a71beb9098d4225ec95406dd42cbbfafd8ed6e52d5f1648507d4f19856d2",
       "functions": 9,
       "internal_edges": 7,
