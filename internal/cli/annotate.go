@@ -368,7 +368,7 @@ func annotateCardsLanguage(document *graphfrag.GraphFragmentExport) (string, err
 func runFragmentGraphPasses(report *entities.InterimReport, document *graphfrag.GraphFragmentExport, projectRoot string, rulesManager *rules.Manager) (*engine.DepScanResult, error) {
 	engine.EnsureFindingSources(report)
 	result := scanutil.FragmentScanResult(document, projectRoot, report)
-	if err := runRuleGraphPasses(nil, "", rulesManager, report, []*engine.DepScanResult{result}); err != nil {
+	if err := joinRulesOntoGraphs(nil, "", rulesManager, report, []*engine.DepScanResult{result}, true); err != nil {
 		return nil, err
 	}
 	engine.AssignFindingIDs(report)

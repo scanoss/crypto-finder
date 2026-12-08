@@ -14,6 +14,7 @@ type RuleConditioned struct {
 	Symbols        []string `json:"symbols"`
 	CaptureNames   []string `json:"capture_names"`
 	CaptureBinders []string `json:"capture_binders"`
+	Arities        []string `json:"arities,omitempty"`
 }
 
 // RuleConditionedFields returns, for every rule of the YAML rule files at
@@ -38,6 +39,7 @@ func RuleConditionedFields(rulePaths []string) map[string]RuleConditioned {
 					Symbols:        nonNil(ruleCryptoEntrypoints(rule)),
 					CaptureNames:   nonNil(ruleCaptureNames(rule.PatternSources)),
 					CaptureBinders: make([]string, len(binders)),
+					Arities:        ruleCryptoArities(rule),
 				}
 				for j, re := range binders {
 					fields.CaptureBinders[j] = re.String()

@@ -101,7 +101,30 @@ func deduplicateAssets(filePath string, assets []entities.CryptographicAsset) []
 		}
 	}
 
-	return absorbUnresolvedAssets(mergeSameCallAssets(deduplicated))
+	return absorbUnresolvedAssets(mergeSameCallAssets(deduplicated), false, nil)
+}
+
+// AbsorbIntoConditionedMatches drops the unresolved assets of report that a
+// native match of a conditioned rule on the same call resolves, as
+// DeduplicateInterimReport does for any other resolving asset. It runs after
+// the conditioned step, or in its place when no call graph is built, and
+// leaves alone every unresolved asset evaluated reports: the conditioned step
+// specialized that asset per value and kept it only for a value it could not
+// name. Any other one (a scan without a call graph, an ecosystem the graph
+// passes do not cover, an anchor the step found no call for) nothing would
+// specialize or drop. evaluated may be nil.
+func AbsorbIntoConditionedMatches(report *entities.InterimReport, evaluated func(filePath string, asset entities.CryptographicAsset) bool) {
+	if report == nil {
+		return
+	}
+	for i := range report.Findings {
+		finding := &report.Findings[i]
+		var skip func(entities.CryptographicAsset) bool
+		if evaluated != nil {
+			skip = func(asset entities.CryptographicAsset) bool { return evaluated(finding.FilePath, asset) }
+		}
+		finding.CryptographicAssets = absorbUnresolvedAssets(finding.CryptographicAssets, true, skip)
+	}
 }
 
 // splitByCall partitions assets of one identity on the same lines into the
@@ -136,16 +159,25 @@ func splitByCall(assets []entities.CryptographicAsset) [][]entities.Cryptographi
 // MessageDigest.getInstance(name) an EdDSAEngine is built on, is part of
 // that asset whatever its primitive. Only the dropped asset's rule ids are
 // kept, so its metadata cannot leak into an asset of another type.
-func absorbUnresolvedAssets(assets []entities.CryptographicAsset) []entities.CryptographicAsset {
+//
+// A conditioned rule's native match does not resolve the call: it names the
+// algorithm of one value the argument may hold, and the argument may hold
+// others (a Java enum accessor over every constant). The unresolved asset is
+// then the anchor the conditioned step specializes per value, and it drops the
+// anchor itself once the values it names account for every route. With
+// conditioned set the conditioned step has run or will not (AbsorbIntoConditionedMatches),
+// and such a match absorbs the unresolved asset as any other would, unless
+// skip reports that the step evaluated it.
+func absorbUnresolvedAssets(assets []entities.CryptographicAsset, conditioned bool, skip func(entities.CryptographicAsset) bool) []entities.CryptographicAsset {
 	kept := make([]entities.CryptographicAsset, 0, len(assets))
 	absorbed := make([]bool, len(assets))
 	for i := range assets {
 		asset := &assets[i]
-		if !unresolvedCall(*asset) {
+		if !unresolvedCall(*asset) || (skip != nil && skip(*asset)) {
 			continue
 		}
 		j := slices.IndexFunc(assets, func(other entities.CryptographicAsset) bool {
-			return resolvesCall(other) && sameCall(*asset, other) &&
+			return resolvesCall(other, conditioned) && sameCall(*asset, other) &&
 				(nestedIn(*asset, other) || compatiblePrimitives(*asset, other))
 		})
 		if j < 0 {
@@ -200,7 +232,11 @@ func nestedIn(inner, outer entities.CryptographicAsset) bool {
 }
 
 // resolvesCall reports whether the asset names the algorithm a call creates.
-func resolvesCall(asset entities.CryptographicAsset) bool {
+// A native match of a conditioned rule counts only when conditioned is set.
+func resolvesCall(asset entities.CryptographicAsset, conditioned bool) bool {
+	if len(asset.ParameterConditions) > 0 && !conditioned {
+		return false
+	}
 	switch asset.Metadata["assetType"] {
 	case assetTypeAlgorithm:
 		return resolvesAlgorithm(asset)

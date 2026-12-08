@@ -39,6 +39,7 @@ import (
 	api "github.com/scanoss/crypto-finder/internal/api"
 	"github.com/scanoss/crypto-finder/internal/cache"
 	"github.com/scanoss/crypto-finder/internal/config"
+	"github.com/scanoss/crypto-finder/internal/deduplicator"
 
 	// The callgraph engine embeds no knowledge; importing cryptokb installs
 	// the crypto KB as its contracts source.
@@ -1360,10 +1361,8 @@ func runScan(cmd *cobra.Command, args []string) (runErr error) {
 
 	passResults := ruleGraphPassResults(callGraphResult)
 	graphPasses := len(passResults) > 0
-	if graphPasses {
-		if err := runRuleGraphPasses(progress, passParent, rulesManager, report, passResults); err != nil {
-			return err
-		}
+	if err := joinRulesOntoGraphs(progress, passParent, rulesManager, report, passResults, !scanNoDedup); err != nil {
+		return err
 	}
 
 	// Finalize all non-OID report metadata before preparation. The resolved
@@ -1535,11 +1534,41 @@ func ruleGraphPassResults(primary *engine.DepScanResult) []*engine.DepScanResult
 	return out
 }
 
+// joinRulesOntoGraphs runs the rule graph passes over results, when there are
+// any, and then, when absorb is set, lets a conditioned rule's native match on
+// a call absorb each generic asset of that call the conditioned step did not
+// evaluate (no call graph, an ecosystem the passes do not cover, no call found
+// for it): nothing else would specialize or drop it. scan, annotate and the
+// offline miner all run it, so the three give the same assets for one call.
+// A dependency's assets were specialized where its findings were mined, and
+// the generic one left there stands for a value no rule names.
+func joinRulesOntoGraphs(progress *scanutil.ProgressWriter, parent string, rulesManager *rules.Manager, report *entities.InterimReport, results []*engine.DepScanResult, absorb bool) error {
+	evaluated := scanutil.ConditionedAnchors{}
+	if len(results) > 0 {
+		if err := runRuleGraphPasses(progress, parent, rulesManager, report, results, evaluated); err != nil {
+			return err
+		}
+	}
+	if absorb {
+		deduplicator.AbsorbIntoConditionedMatches(report, settledConditionedAnchor(evaluated))
+	}
+	return nil
+}
+
+// settledConditionedAnchor reports the generic assets whose specialization is
+// already decided: the ones the conditioned step evaluated, and every
+// dependency asset, which the step that mined the dependency decided on.
+func settledConditionedAnchor(evaluated scanutil.ConditionedAnchors) func(string, entities.CryptographicAsset) bool {
+	return func(filePath string, asset entities.CryptographicAsset) bool {
+		return asset.DependencyInfo != nil || evaluated.Evaluated(filePath, asset)
+	}
+}
+
 // runRuleGraphPasses runs each pass over every graph in results, reporting
 // each pass once. A pass resolves a finding through the function containing
 // its file in the graph, so a graph only adds to the findings of its own
 // ecosystem, and conditioned findings already present are not added twice.
-func runRuleGraphPasses(progress *scanutil.ProgressWriter, parent string, rulesManager *rules.Manager, report *entities.InterimReport, results []*engine.DepScanResult) error {
+func runRuleGraphPasses(progress *scanutil.ProgressWriter, parent string, rulesManager *rules.Manager, report *entities.InterimReport, results []*engine.DepScanResult, evaluated scanutil.ConditionedAnchors) error {
 	rulePaths, loadErr := rulesManager.Load()
 	if loadErr != nil {
 		log.Debug().
@@ -1563,7 +1592,7 @@ func runRuleGraphPasses(progress *scanutil.ProgressWriter, parent string, rulesM
 	// report as one progress phase.
 	return runScanPhase(progress, "conditioned_findings", parent, func() error {
 		for _, result := range results {
-			scanutil.MaterializeConditionedFindings(report, result, rulePaths)
+			scanutil.MaterializeConditionedFindingsTracked(report, result, rulePaths, evaluated)
 			scanutil.MaterializeRelatedMaterial(report, result)
 		}
 		return nil

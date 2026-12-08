@@ -39,20 +39,40 @@ type metavariableNames map[string][]string
 // patterns name. A taint rule is keyed by its sinks only; any other rule by its
 // top-level pattern, patterns and pattern-either, read at any nesting.
 func ruleCryptoEntrypoints(rule *ruleCryptoYAML) []string {
+	return ruleCryptoCallees(rule).ordered
+}
+
+// ruleCryptoArities returns the argument counts the calls of a conditioned
+// rule's matching patterns take, read from the same patterns as
+// ruleCryptoEntrypoints, or nil when a pattern's count cannot be read.
+func ruleCryptoArities(rule *ruleCryptoYAML) []string {
+	keys := ruleCryptoCallees(rule)
+	if keys.arityUnknown {
+		return nil
+	}
+	return keys.arities
+}
+
+func ruleCryptoCallees(rule *ruleCryptoYAML) *catalogKeys {
 	keys := &catalogKeys{seen: make(map[string]struct{})}
 	if len(rule.PatternSinks) > 0 {
 		keys.disjunction(rule.PatternSinks, nil)
-		return keys.ordered
+		return keys
 	}
 	keys.pattern(rule.Pattern, nil)
 	keys.conjunction(rule.Patterns, nil)
 	keys.disjunction(rule.PatternEither, nil)
-	return keys.ordered
+	return keys
 }
 
 type catalogKeys struct {
 	ordered []string
 	seen    map[string]struct{}
+	// arities are the argument counts of the patterns that gave keys
+	// (callPatternArity); arityUnknown is set when one could not be read or
+	// a pattern gave no key.
+	arities      []string
+	arityUnknown bool
 }
 
 func (k *catalogKeys) operand(op *rulePatternYAML, names metavariableNames) {
@@ -78,7 +98,22 @@ func (k *catalogKeys) conjunction(ops []rulePatternYAML, names metavariableNames
 }
 
 func (k *catalogKeys) pattern(pattern string, names metavariableNames) {
-	for _, key := range patternCalleeKeys(pattern, names) {
+	keys := patternCalleeKeys(pattern, names)
+	switch {
+	case len(keys) == 0:
+		// A pattern that gives no key may still match a call of any
+		// argument count, so the rule's arities cannot bound it.
+		if strings.TrimSpace(pattern) != "" {
+			k.arityUnknown = true
+		}
+	default:
+		if arity, ok := callPatternArity(pattern); !ok {
+			k.arityUnknown = true
+		} else if !slices.Contains(k.arities, arity) {
+			k.arities = append(k.arities, arity)
+		}
+	}
+	for _, key := range keys {
 		if _, ok := k.seen[key]; ok {
 			continue
 		}
@@ -314,10 +349,11 @@ func productStrings(prefixes []string, separator string, suffixes []string) ([]s
 // an unconstrained metavariable, a literal) yields no key, since nothing in
 // the pattern names the function that call reaches.
 func patternCalleeKeys(pattern string, names metavariableNames) []string {
-	callee, constructor, ok := parseCallPattern(pattern)
+	call, ok := parseCall(pattern)
 	if !ok {
 		return nil
 	}
+	callee, constructor := call.callee, call.constructor
 	keys := []string{""}
 	for _, segment := range callee {
 		options := []string{segment.name}
@@ -344,18 +380,27 @@ type calleeSegment struct {
 	name      string
 }
 
-// parseCallPattern reads a pattern of the form `[new] primary(.name|::name)*(args)`
+// callPattern is a call pattern parseCall read: the callee path before the
+// final argument list, whether it is a constructor call, and the text inside
+// that argument list.
+type callPattern struct {
+	callee      []calleeSegment
+	constructor bool
+	args        string
+}
+
+// parseCall reads a pattern of the form `[new] primary(.name|::name)*(args)`
 // and returns the callee path before the final argument list. The primary is
 // an identifier, a metavariable or a typed metavariable `(Type $X)`, whose
 // type path stands in for the receiver. A call anywhere before the final
 // argument list, as in `require("m").fn(x)` or `a.b(x).c(y)`, rejects the
 // pattern: the outermost callee is then a method on a call result.
-func parseCallPattern(pattern string) ([]calleeSegment, bool, bool) {
+func parseCall(pattern string) (callPattern, bool) {
 	p := &calleeParser{src: strings.TrimSuffix(strings.TrimSpace(pattern), ";")}
 	constructor := p.keyword("new")
 	callee, typed, ok := p.primary()
 	if !ok || (typed && constructor) {
-		return nil, false, false
+		return callPattern{}, false
 	}
 	for {
 		p.skipSpace()
@@ -363,27 +408,29 @@ func parseCallPattern(pattern string) ([]calleeSegment, bool, bool) {
 		case p.consume("::"):
 			name, ok := p.name()
 			if !ok {
-				return nil, false, false
+				return callPattern{}, false
 			}
 			callee = append(callee, calleeSegment{separator: "::", name: name})
 		case p.consume("."):
 			name, ok := p.name()
 			if !ok {
-				return nil, false, false
+				return callPattern{}, false
 			}
 			callee = append(callee, calleeSegment{separator: ".", name: name})
 			typed = false
 		case p.peek() == '(':
+			start := p.pos
 			if !p.skipBalanced() {
-				return nil, false, false
+				return callPattern{}, false
 			}
+			end := p.pos
 			p.skipSpace()
 			if p.pos != len(p.src) || typed || isControlKeywordCallee(callee) {
-				return nil, false, false
+				return callPattern{}, false
 			}
-			return callee, constructor, true
+			return callPattern{callee: callee, constructor: constructor, args: p.src[start+1 : end-1]}, true
 		default:
-			return nil, false, false
+			return callPattern{}, false
 		}
 	}
 }

@@ -682,10 +682,8 @@ func (m *inProcessMiner) Mine(ctx context.Context, dir string, typeJARs []string
 	if err != nil {
 		return nil, nil, fmt.Errorf("build call graph: %w", err)
 	}
-	if passes := ruleGraphPassResults(result); len(passes) > 0 {
-		if err := runRuleGraphPasses(nil, "", m.rules, report, passes); err != nil {
-			return nil, nil, err
-		}
+	if err := joinRulesOntoGraphs(nil, "", m.rules, report, ruleGraphPassResults(result), true); err != nil {
+		return nil, nil, err
 	}
 	engine.AssignFindingIDs(report)
 	result = prepareReportOccurrenceKeys(graphs, dir, report, languages, m.javaRuntime, false, "", skipMatcher, result)

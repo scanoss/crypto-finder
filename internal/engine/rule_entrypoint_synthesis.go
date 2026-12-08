@@ -707,6 +707,11 @@ type RuleCryptoMetadata struct {
 	// Languages are the rule's semgrep languages. Call-site specialization
 	// applies a rule only to calls in an ecosystem it targets.
 	Languages []string
+	// Arities are the argument counts the calls of the rule's patterns take
+	// ("2", "1+"), nil when unknown. A call passing another count is not one
+	// the rule matches (ArityAdmits): `Mac.getInstance(alg, "BC")` names a
+	// provider that `Mac.getInstance(alg)` does not.
+	Arities []string
 }
 
 // ConditionedRules is the conditioned-rule catalog of the rules at rulePaths
@@ -796,6 +801,7 @@ func appendRuleCryptoMetadata(out map[string][]RuleCryptoMetadata, rule *ruleCry
 		Metadata: metadata, ParameterConditions: conditions, CaptureNames: ruleCaptureNames(rule.PatternSources),
 		CaptureBinders: ruleCaptureBinders(rule.PatternSources),
 		Languages:      rule.Languages,
+		Arities:        ruleCryptoArities(rule),
 	}
 	addRuleCryptoCandidate(out, entrypoints, candidate)
 }

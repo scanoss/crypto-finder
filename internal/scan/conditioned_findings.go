@@ -35,6 +35,51 @@ func MaterializeConditionedFindings(
 	result *engine.DepScanResult,
 	rulePaths []string,
 ) int {
+	return MaterializeConditionedFindingsTracked(report, result, rulePaths, nil)
+}
+
+// ConditionedAnchors records the generic anchors the conditioned step
+// evaluated: it found their crypto call and decided from the values reaching
+// it whether they stay. A generic anchor it did not evaluate is still the only
+// stand-in for its call, and the deduplicator may absorb it into a native
+// match on that call (deduplicator.AbsorbIntoConditionedMatches).
+type ConditionedAnchors map[string]struct{}
+
+// Evaluated reports whether the conditioned step evaluated asset, a generic
+// anchor of the finding at filePath.
+func (a ConditionedAnchors) Evaluated(filePath string, asset entities.CryptographicAsset) bool {
+	_, ok := a[conditionedAnchorKey(filePath, asset)]
+	return ok
+}
+
+func (a ConditionedAnchors) add(filePath string, asset entities.CryptographicAsset) {
+	if a != nil {
+		a[conditionedAnchorKey(filePath, asset)] = struct{}{}
+	}
+}
+
+func conditionedAnchorKey(filePath string, asset entities.CryptographicAsset) string {
+	var key strings.Builder
+	key.WriteString(filePath)
+	for _, n := range []int{asset.StartLine, asset.StartCol, asset.EndLine, asset.EndCol} {
+		key.WriteByte('|')
+		key.WriteString(strconv.Itoa(n))
+	}
+	for _, rule := range asset.Rules {
+		key.WriteByte('|')
+		key.WriteString(rule.ID)
+	}
+	return key.String()
+}
+
+// MaterializeConditionedFindingsTracked is MaterializeConditionedFindings that
+// also records in evaluated, when it is not nil, every anchor it evaluated.
+func MaterializeConditionedFindingsTracked(
+	report *entities.InterimReport,
+	result *engine.DepScanResult,
+	rulePaths []string,
+	evaluated ConditionedAnchors,
+) int {
 	if report == nil || result == nil || result.CallGraph == nil || len(rulePaths) == 0 {
 		return 0
 	}
@@ -51,7 +96,7 @@ func MaterializeConditionedFindings(
 	existing := indexExistingFindingRules(report)
 	added := 0
 	for findingIndex := range report.Findings {
-		added += materializeConditionedFinding(ctx, values, &report.Findings[findingIndex], graph, catalog, existing)
+		added += materializeConditionedFinding(ctx, values, &report.Findings[findingIndex], graph, catalog, existing, evaluated)
 	}
 	if added > 0 {
 		log.Info().Int("count", added).Str("ecosystem", ecosystem).Msg("Materialized conditioned crypto findings from selector provenance")
@@ -66,12 +111,13 @@ func materializeConditionedFinding(
 	graph *callgraph.CallGraph,
 	catalog conditionedCatalog,
 	existing map[string]struct{},
+	evaluated ConditionedAnchors,
 ) int {
 	added := 0
 	// Specializing an anchor may drop it from the finding, so walk a snapshot.
 	anchors := slices.Clone(finding.CryptographicAssets)
 	for i := range anchors {
-		added += materializeConditionedAnchor(ctx, values, finding, graph, catalog, existing, anchors[i])
+		added += materializeConditionedAnchor(ctx, values, finding, graph, catalog, existing, evaluated, anchors[i])
 	}
 	return added
 }
@@ -83,6 +129,7 @@ func materializeConditionedAnchor(
 	graph *callgraph.CallGraph,
 	catalog conditionedCatalog,
 	existing map[string]struct{},
+	evaluated ConditionedAnchors,
 	anchor entities.CryptographicAsset,
 ) int {
 	if len(anchor.ParameterConditions) > 0 {
@@ -96,6 +143,7 @@ func materializeConditionedAnchor(
 	if terminalNode == nil {
 		return 0
 	}
+	evaluated.add(finding.FilePath, anchor)
 	terminal := buildCryptoCall(ctx, graph, containingFn, terminalNode)
 	anchor.TerminalStartCol = terminalNode.StartCol
 	anchor.TerminalEndCol = terminalNode.EndCol
@@ -104,7 +152,7 @@ func materializeConditionedAnchor(
 	unresolvedRoute := false
 	for _, chain := range chains {
 		if len(chain) > 0 && chain[len(chain)-1].CryptoCall != nil {
-			candidates = append(candidates, chain[len(chain)-1].CryptoCall.Parameters)
+			candidates = append(candidates, expandValueSets(chain[len(chain)-1].CryptoCall.Parameters)...)
 		} else if len(chain) > 0 {
 			unresolvedRoute = true
 		}
@@ -311,7 +359,7 @@ func specializeAnchor(
 	params []callGraphParameter,
 	seen, existing map[string]struct{},
 ) (matched, appended bool) {
-	if rule.Rule.ID == "" {
+	if rule.Rule.ID == "" || selectsNull(rule.ParameterConditions, params) {
 		return false, false
 	}
 	conditionMatch, ok := conditioned.MatchConditions(rule.ParameterConditions, conditionArguments(params), rule.CaptureNames)
@@ -341,6 +389,23 @@ func specializeAnchor(
 	finding.CryptographicAssets = append(finding.CryptographicAssets, asset)
 	existing[assetKey] = struct{}{}
 	return true, true
+}
+
+// nullLiteral is the value of an argument that holds null: a Java null, or
+// the null a value set lists for an enum constant passing null.
+const nullLiteral = "null"
+
+// selectsNull reports that a condition reads an argument holding null. A null
+// names no algorithm, whatever the condition (a negated one would accept it),
+// so its route stays with the generic anchor.
+func selectsNull(conditions []paramcondition.Condition, params []callGraphParameter) bool {
+	args := conditionArguments(params)
+	for _, condition := range conditions {
+		if index := conditioned.ArgumentIndex(condition, args); index >= 0 && index < len(params) && params[index].ResolvedValue == nullLiteral {
+			return true
+		}
+	}
+	return false
 }
 
 // dropNativeDuplicates removes the scanner-reported assets that report the
@@ -440,7 +505,7 @@ func (c conditionedCatalog) rulesForCall(call *callgraph.FunctionCall) []engine.
 			if _, duplicate := seen[candidate.Rule.ID]; duplicate {
 				continue
 			}
-			if !ruleTargetsEcosystem(candidate.Languages, c.ecosystem) {
+			if !ruleTargetsEcosystem(candidate.Languages, c.ecosystem) || !engine.ArityAdmits(candidate.Arities, call.Arguments) {
 				continue
 			}
 			seen[candidate.Rule.ID] = struct{}{}

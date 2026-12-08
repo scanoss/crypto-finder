@@ -241,3 +241,83 @@ func TestDeduplicate_UnresolvedCallKeptBesideAssetOfAnotherPrimitive(t *testing.
 		}
 	}
 }
+
+// A conditioned rule's native match names the algorithm of one value the
+// argument may hold. The generic asset of the same call stays: the
+// conditioned step specializes it per value and drops it only when the named
+// values account for every route.
+func TestDeduplicate_UnresolvedCallKeptBesideConditionedMatch(t *testing.T) {
+	condition, err := paramcondition.Parse(`param[0]~=^(?<hash>SHA(?:256|384))withECDSA$`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	generic := callAsset(38, 54, "jca.signature.dynamic-signature", map[string]string{
+		"assetType": "algorithm", "algorithmPrimitive": "signature", "api": "java.security.Signature.getInstance",
+	})
+	ecdsa := callAsset(38, 54, "jca.signature.ecdsa", map[string]string{
+		"assetType": "algorithm", "algorithmName": "ECDSA-SHA256", "algorithmFamily": "ECDSA", "algorithmPrimitive": "signature",
+		"api": "Signature.getInstance", "parameterCondition": condition.Raw,
+	})
+	ecdsa.ParameterConditions = []paramcondition.Condition{condition}
+
+	got := dedupFile(generic, ecdsa)
+	want := []string{
+		"38-54 [jca.signature.dynamic-signature] [algorithmPrimitive=signature api=java.security.Signature.getInstance assetType=algorithm]",
+		"38-54 [jca.signature.ecdsa] [algorithmFamily=ECDSA algorithmName=ECDSA-SHA256 algorithmPrimitive=signature api=Signature.getInstance assetType=algorithm parameterCondition=" + condition.Raw + "]",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got\n%q\nwant\n%q", got, want)
+	}
+}
+
+// A scan without a call graph runs no conditioned step, so a conditioned
+// rule's native match absorbs the generic asset of its call, as before.
+func TestAbsorbIntoConditionedMatches(t *testing.T) {
+	condition, err := paramcondition.Parse(`param[0]~=^SHA-?256$`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	generic := callAsset(20, 40, "jca.hash.dynamic-message-digest", map[string]string{"assetType": "algorithm", "algorithmPrimitive": "hash"})
+	sha := callAsset(20, 40, "jca.hash.sha-2", map[string]string{
+		"assetType": "algorithm", "algorithmName": "SHA-256", "algorithmPrimitive": "hash", "parameterCondition": condition.Raw,
+	})
+	sha.ParameterConditions = []paramcondition.Condition{condition}
+	report := &entities.InterimReport{Findings: []entities.Finding{{FilePath: "Crypto.java", CryptographicAssets: []entities.CryptographicAsset{generic, sha}}}}
+	DeduplicateInterimReport(report)
+	if got := len(report.Findings[0].CryptographicAssets); got != 2 {
+		t.Fatalf("deduplication kept %d assets, want the generic beside the conditioned match", got)
+	}
+	AbsorbIntoConditionedMatches(report, nil)
+	got := describe(report.Findings[0].CryptographicAssets)
+	want := []string{"20-40 [jca.hash.sha-2 jca.hash.dynamic-message-digest] [algorithmName=SHA-256 algorithmPrimitive=hash assetType=algorithm parameterCondition=" + condition.Raw + "]"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got\n%q\nwant\n%q", got, want)
+	}
+}
+
+// An unresolved asset the conditioned step evaluated stays beside the native
+// match: the step kept it for a value it could not name.
+func TestAbsorbIntoConditionedMatches_SkipsEvaluatedAnchors(t *testing.T) {
+	condition, err := paramcondition.Parse(`param[0]~=^SHA-?256$`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	generic := callAsset(20, 40, "jca.hash.dynamic-message-digest", map[string]string{"assetType": "algorithm", "algorithmPrimitive": "hash"})
+	sha := callAsset(20, 40, "jca.hash.sha-2", map[string]string{
+		"assetType": "algorithm", "algorithmName": "SHA-256", "algorithmPrimitive": "hash", "parameterCondition": condition.Raw,
+	})
+	sha.ParameterConditions = []paramcondition.Condition{condition}
+	report := &entities.InterimReport{Findings: []entities.Finding{
+		{FilePath: "Evaluated.java", CryptographicAssets: []entities.CryptographicAsset{generic, sha}},
+		{FilePath: "Other.java", CryptographicAssets: []entities.CryptographicAsset{generic, sha}},
+	}}
+	AbsorbIntoConditionedMatches(report, func(filePath string, asset entities.CryptographicAsset) bool {
+		return filePath == "Evaluated.java" && asset.Rules[0].ID == "jca.hash.dynamic-message-digest"
+	})
+	if got := len(report.Findings[0].CryptographicAssets); got != 2 {
+		t.Errorf("evaluated finding kept %d assets, want the generic beside the conditioned match", got)
+	}
+	if got := len(report.Findings[1].CryptographicAssets); got != 1 {
+		t.Errorf("other finding kept %d assets, want the generic absorbed", got)
+	}
+}
