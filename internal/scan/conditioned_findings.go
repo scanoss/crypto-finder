@@ -311,7 +311,7 @@ func specializeAnchor(
 	params []callGraphParameter,
 	seen, existing map[string]struct{},
 ) (matched, appended bool) {
-	if rule.Rule.ID == "" {
+	if rule.Rule.ID == "" || selectsNull(rule.ParameterConditions, params) {
 		return false, false
 	}
 	conditionMatch, ok := conditioned.MatchConditions(rule.ParameterConditions, conditionArguments(params), rule.CaptureNames)
@@ -341,6 +341,23 @@ func specializeAnchor(
 	finding.CryptographicAssets = append(finding.CryptographicAssets, asset)
 	existing[assetKey] = struct{}{}
 	return true, true
+}
+
+// nullLiteral is the value of an argument that holds null: a Java null, or
+// the null a value set lists for an enum constant passing null.
+const nullLiteral = "null"
+
+// selectsNull reports that a condition reads an argument holding null. A null
+// names no algorithm, whatever the condition (a negated one would accept it),
+// so its route stays with the generic anchor.
+func selectsNull(conditions []paramcondition.Condition, params []callGraphParameter) bool {
+	args := conditionArguments(params)
+	for _, condition := range conditions {
+		if index := conditioned.ArgumentIndex(condition, args); index >= 0 && index < len(params) && params[index].ResolvedValue == nullLiteral {
+			return true
+		}
+	}
+	return false
 }
 
 // dropNativeDuplicates removes the scanner-reported assets that report the
@@ -440,7 +457,7 @@ func (c conditionedCatalog) rulesForCall(call *callgraph.FunctionCall) []engine.
 			if _, duplicate := seen[candidate.Rule.ID]; duplicate {
 				continue
 			}
-			if !ruleTargetsEcosystem(candidate.Languages, c.ecosystem) {
+			if !ruleTargetsEcosystem(candidate.Languages, c.ecosystem) || !engine.ArityAdmits(candidate.Arities, call.Arguments) {
 				continue
 			}
 			seen[candidate.Rule.ID] = struct{}{}

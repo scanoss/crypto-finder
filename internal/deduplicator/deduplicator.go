@@ -136,6 +136,12 @@ func splitByCall(assets []entities.CryptographicAsset) [][]entities.Cryptographi
 // MessageDigest.getInstance(name) an EdDSAEngine is built on, is part of
 // that asset whatever its primitive. Only the dropped asset's rule ids are
 // kept, so its metadata cannot leak into an asset of another type.
+//
+// A conditioned rule's native match does not resolve the call: it names the
+// algorithm of one value the argument may hold, and the argument may hold
+// others (a Java enum accessor over every constant). The unresolved asset is
+// then the anchor the conditioned step specializes per value, and it drops the
+// anchor itself once the values it names account for every route.
 func absorbUnresolvedAssets(assets []entities.CryptographicAsset) []entities.CryptographicAsset {
 	kept := make([]entities.CryptographicAsset, 0, len(assets))
 	absorbed := make([]bool, len(assets))
@@ -203,9 +209,9 @@ func nestedIn(inner, outer entities.CryptographicAsset) bool {
 func resolvesCall(asset entities.CryptographicAsset) bool {
 	switch asset.Metadata["assetType"] {
 	case assetTypeAlgorithm:
-		return resolvesAlgorithm(asset)
+		return resolvesAlgorithm(asset) && len(asset.ParameterConditions) == 0
 	case assetTypeRelatedCryptoMaterial:
-		return keyMaterial(asset) && asset.Metadata["materialAlgorithm"] != ""
+		return keyMaterial(asset) && asset.Metadata["materialAlgorithm"] != "" && len(asset.ParameterConditions) == 0
 	default:
 		return false
 	}

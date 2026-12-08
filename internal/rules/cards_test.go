@@ -183,3 +183,23 @@ func TestReadCardsRulesFileReadsAFileAgainOnlyWhenItChanged(t *testing.T) {
 		t.Fatalf("changed file = %v, %v, want example.c", found, err)
 	}
 }
+
+// A conditioned entry may list its calls' argument counts; one exported
+// before they were recorded has none.
+func TestReadCardsRulesArities(t *testing.T) {
+	withArities := strings.Replace(v3CardFile, `capture_binders: ["^(?:(?<alg>X))"]`, `capture_binders: ["^(?:(?<alg>X))"]`+"\n      arities: [\"2\", \"1+\"]", 1)
+	found, err := ReadCardsRules([]byte(withArities))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := found[0].Conditioned.Arities; !reflect.DeepEqual(got, []string{"2", "1+"}) {
+		t.Errorf("arities = %v, want [2 1+]", got)
+	}
+	found, err = ReadCardsRules([]byte(v3CardFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := found[0].Conditioned.Arities; got != nil {
+		t.Errorf("arities = %v, want none", got)
+	}
+}

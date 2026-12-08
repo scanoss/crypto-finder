@@ -241,3 +241,31 @@ func TestDeduplicate_UnresolvedCallKeptBesideAssetOfAnotherPrimitive(t *testing.
 		}
 	}
 }
+
+// A conditioned rule's native match names the algorithm of one value the
+// argument may hold. The generic asset of the same call stays: the
+// conditioned step specializes it per value and drops it only when the named
+// values account for every route.
+func TestDeduplicate_UnresolvedCallKeptBesideConditionedMatch(t *testing.T) {
+	condition, err := paramcondition.Parse(`param[0]~=^(?<hash>SHA(?:256|384))withECDSA$`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	generic := callAsset(38, 54, "jca.signature.dynamic-signature", map[string]string{
+		"assetType": "algorithm", "algorithmPrimitive": "signature", "api": "java.security.Signature.getInstance",
+	})
+	ecdsa := callAsset(38, 54, "jca.signature.ecdsa", map[string]string{
+		"assetType": "algorithm", "algorithmName": "ECDSA-SHA256", "algorithmFamily": "ECDSA", "algorithmPrimitive": "signature",
+		"api": "Signature.getInstance", "parameterCondition": condition.Raw,
+	})
+	ecdsa.ParameterConditions = []paramcondition.Condition{condition}
+
+	got := dedupFile(generic, ecdsa)
+	want := []string{
+		"38-54 [jca.signature.dynamic-signature] [algorithmPrimitive=signature api=java.security.Signature.getInstance assetType=algorithm]",
+		"38-54 [jca.signature.ecdsa] [algorithmFamily=ECDSA algorithmName=ECDSA-SHA256 algorithmPrimitive=signature api=Signature.getInstance assetType=algorithm parameterCondition=" + condition.Raw + "]",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got\n%q\nwant\n%q", got, want)
+	}
+}

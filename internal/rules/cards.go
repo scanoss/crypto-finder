@@ -97,6 +97,9 @@ type CardsConditioned struct {
 	Symbols        []string `yaml:"symbols"`
 	CaptureNames   []string `yaml:"capture_names"`
 	CaptureBinders []string `yaml:"capture_binders"`
+	// Arities are the argument counts of the rule's calls ("2", "1+");
+	// absent in card files exported before they were recorded.
+	Arities []string `yaml:"arities"`
 }
 
 type cardsRuleYAML struct {

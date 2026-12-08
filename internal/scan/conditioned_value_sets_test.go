@@ -178,3 +178,137 @@ func TestExactValueSet(t *testing.T) {
 		})
 	}
 }
+
+// Invented rules for Signature.getInstance: two by exact name, and one whose
+// pattern accepts any lower-case word, so a null the set lists would satisfy
+// it if null were read as a name.
+const javaSignatureSetRules = `rules:
+  - id: java.sig.ecdsa
+    message: sig
+    severity: INFO
+    pattern: Signature.getInstance("SHA256withECDSA")
+    metadata:
+      crypto:
+        assetType: algorithm
+        algorithmName: ECDSA-SHA256
+        parameterCondition: param[0]==SHA256withECDSA
+        api: java.security.Signature.getInstance
+  - id: java.sig.rsa
+    message: sig
+    severity: INFO
+    pattern: Signature.getInstance("SHA256withRSA")
+    metadata:
+      crypto:
+        assetType: algorithm
+        algorithmName: RSA-SHA256
+        parameterCondition: param[0]==SHA256withRSA
+        api: java.security.Signature.getInstance
+  - id: java.sig.lower
+    message: sig
+    severity: INFO
+    pattern: Signature.getInstance("lower")
+    metadata:
+      crypto:
+        assetType: algorithm
+        algorithmName: LOWER
+        parameterCondition: param[0]~=^[a-z]+$
+        api: java.security.Signature.getInstance
+`
+
+// An enum accessor whose set holds a null constant and a value no rule names
+// keeps the generic anchor beside the values the rules name: null names no
+// algorithm, even to a condition it would satisfy. A set every value of which
+// a rule names drops it.
+func TestMaterializeConditionedFindings_JavaValueSetWithNull(t *testing.T) {
+	t.Parallel()
+
+	dir := writeSourceTree(t, map[string]string{
+		"lib/jws/Alg.java": "package lib.jws;\npublic enum Alg {\n" +
+			"    NONE(null),\n    HS256(\"HmacSHA256\"),\n    ES256(\"SHA256withECDSA\"),\n    RS256(\"SHA256withRSA\");\n" +
+			"    private final String jcaName;\n    Alg(String jcaName) { this.jcaName = jcaName; }\n" +
+			"    public String getJcaName() { return jcaName; }\n}\n",
+		"lib/jws/Named.java": "package lib.jws;\npublic enum Named {\n" +
+			"    ES256(\"SHA256withECDSA\"),\n    RS256(\"SHA256withRSA\");\n" +
+			"    private final String jcaName;\n    Named(String jcaName) { this.jcaName = jcaName; }\n" +
+			"    public String getJcaName() { return jcaName; }\n}\n",
+		"app/Sign.java": "package app;\nimport java.security.Signature;\nimport lib.jws.Alg;\nimport lib.jws.Named;\npublic class Sign {\n" +
+			"    void any(Alg alg) throws Exception { Signature.getInstance(alg.getJcaName()); }\n" +
+			"    void named(Named n) throws Exception { Signature.getInstance(n.getJcaName()); }\n}\n",
+	})
+	graph, err := callgraph.NewBuilderForEcosystem("java", callgraph.NewJavaParser()).
+		BuildFromDirectories([]callgraph.PackageDir{{Dir: dir, ImportPath: "com.app:app"}}, nil)
+	if err != nil {
+		t.Fatalf("BuildFromDirectories: %v", err)
+	}
+	rules := writeConditionedRules(t, javaSignatureSetRules)
+	for _, tt := range []struct {
+		match      string
+		wantAnchor bool
+	}{
+		{"Signature.getInstance(alg.getJcaName())", true},
+		{"Signature.getInstance(n.getJcaName())", false},
+	} {
+		report := namedValueAnchor(t, dir, "app/Sign.java", tt.match, "java.sig.dynamic", "java", "java.security.Signature.getInstance")
+		MaterializeConditionedFindings(report, &engine.DepScanResult{CallGraph: graph, Ecosystem: "java", ProjectRoot: dir, RootModule: "com.app:app"}, []string{rules})
+		got, anchor := specializedRules(report, "java.sig.dynamic")
+		if want := []string{"java.sig.ecdsa", "java.sig.rsa"}; !slices.Equal(got, want) || anchor != tt.wantAnchor {
+			t.Errorf("%s: specialized rules = %v, generic anchor = %v; want %v, %v", tt.match, got, anchor, want, tt.wantAnchor)
+		}
+	}
+}
+
+// Invented Mac rules: one matching the one-argument call, one only the call
+// that names a provider. A value set specializes a call with the rules whose
+// pattern takes its argument count, not every rule of the callee.
+const javaMacArityRules = `rules:
+  - id: java.mac.jca
+    message: mac
+    severity: INFO
+    pattern: Mac.getInstance("HmacSHA256")
+    metadata:
+      crypto:
+        assetType: algorithm
+        algorithmName: HMAC-SHA256
+        parameterCondition: param[0]==HmacSHA256
+        api: javax.crypto.Mac.getInstance
+  - id: java.mac.provider
+    message: mac
+    severity: INFO
+    pattern: Mac.getInstance($ALGO, "XP")
+    metadata:
+      crypto:
+        assetType: algorithm
+        algorithmName: HMAC-SHA256
+        provider: XP
+        parameterCondition: param[0]==HmacSHA256
+        api: javax.crypto.Mac.getInstance
+`
+
+func TestMaterializeConditionedFindings_RuleArity(t *testing.T) {
+	t.Parallel()
+
+	dir := writeSourceTree(t, map[string]string{
+		"lib/MacAlg.java": "package lib;\npublic enum MacAlg {\n    M256(\"HmacSHA256\");\n" +
+			"    private final String jcaName;\n    MacAlg(String jcaName) { this.jcaName = jcaName; }\n" +
+			"    public String getJcaName() { return jcaName; }\n}\n",
+		"app/Use.java": "package app;\nimport javax.crypto.Mac;\nimport lib.MacAlg;\npublic class Use {\n" +
+			"    void plain(MacAlg a) throws Exception { Mac.getInstance(a.getJcaName()); }\n" +
+			"    void provider(MacAlg a) throws Exception { Mac.getInstance(a.getJcaName(), \"XP\"); }\n}\n",
+	})
+	graph, err := callgraph.NewBuilderForEcosystem("java", callgraph.NewJavaParser()).
+		BuildFromDirectories([]callgraph.PackageDir{{Dir: dir, ImportPath: "com.app:app"}}, nil)
+	if err != nil {
+		t.Fatalf("BuildFromDirectories: %v", err)
+	}
+	rules := writeConditionedRules(t, javaMacArityRules)
+	for match, want := range map[string]string{
+		"Mac.getInstance(a.getJcaName())":       "java.mac.jca",
+		`Mac.getInstance(a.getJcaName(), "XP")`: "java.mac.provider",
+	} {
+		report := namedValueAnchor(t, dir, "app/Use.java", match, "java.mac.dynamic", "java", "javax.crypto.Mac.getInstance")
+		MaterializeConditionedFindings(report, &engine.DepScanResult{CallGraph: graph, Ecosystem: "java", ProjectRoot: dir, RootModule: "com.app:app"}, []string{rules})
+		if got, _ := specializedRules(report, "java.mac.dynamic"); !slices.Equal(got, []string{want}) {
+			t.Errorf("%s: specialized rules = %v, want [%s]", match, got, want)
+		}
+	}
+}

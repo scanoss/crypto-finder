@@ -69,6 +69,7 @@ func appendCardsRuleCryptoMetadata(out map[string][]RuleCryptoMetadata, rule *ru
 		Metadata: metadata, ParameterConditions: conditions, CaptureNames: emptyAsNil(fields.CaptureNames),
 		CaptureBinders: binders,
 		Languages:      rule.Languages,
+		Arities:        emptyAsNil(fields.Arities),
 	}
 	addRuleCryptoCandidate(out, fields.Symbols, candidate)
 }
