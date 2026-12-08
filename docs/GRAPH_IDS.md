@@ -35,7 +35,7 @@ enforces both directions.
 | Graph algorithm, Python | `GraphAlgoVersionPython` | `graph-algo-py-46` | Python graphs |
 | Graph algorithm, Rust | `GraphAlgoVersionRust` | `graph-algo-rs-15` | Rust graphs |
 | Graph algorithm, Node | `GraphAlgoVersionNode` | `graph-algo-node-16` | JavaScript and TypeScript graphs |
-| Graph algorithm, Go | `GraphAlgoVersionGo` | `graph-algo-go-18` | Go graphs |
+| Graph algorithm, Go | `GraphAlgoVersionGo` | `graph-algo-go-19` | Go graphs |
 | Graph algorithm, Ruby | `GraphAlgoVersionRuby` | `graph-algo-rb-10` | Ruby graphs |
 | Graph algorithm, C# | `GraphAlgoVersionCSharp` | `graph-algo-cs-3` | C# graphs |
 | Graph-fragment schema | `SchemaVersion` | `graph-fragment-1.41` | The fragment wire format |
@@ -46,8 +46,8 @@ enforces both directions.
 an ecosystem; a fragment without an ecosystem reads as Java. Consumers
 compare a stored graph with `GraphAlgoVersionForPurl(purl)`.
 
-The values above are those of the reach version `go.mod` requires (v0.57.0
-when this was written); the constants are the source of truth.
+The values above are those of the reach version `go.mod` requires (v0.58.0
+when this was last updated); the constants are the source of truth.
 
 ## When to bump
 
