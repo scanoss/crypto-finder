@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/scanoss/reach/callgraph"
+
 	"github.com/scanoss/crypto-finder/internal/engine"
 	"github.com/scanoss/crypto-finder/internal/entities"
 )
@@ -37,7 +39,11 @@ var keyMaterialTypes = map[string]bool{"key": true, "private-key": true, "public
 // over the finding's object lifecycle). It is written only when every
 // supporting call that sets a key size resolves to one constant and they all
 // agree: an unresolved setter, or two different sizes, leaves the finding as
-// it was. A finding whose rule already states a size keeps it.
+// it was. So does a variable that holds the sized object and is bound more
+// than once in its function: the lifecycle of a variable does not tell its
+// bindings apart, so `kpg.initialize(2048)` on an RSA generator would
+// otherwise size the Ed25519 key a later `kpg = getInstance("Ed25519")`
+// makes. A finding whose rule already states a size keeps it.
 //
 // result supplies the call graph and its ecosystem; report holds the findings
 // it updates. It returns the number of assets given a size.
@@ -46,6 +52,7 @@ func MaterializeResolvedKeyLength(report *entities.InterimReport, result *engine
 		return 0
 	}
 	var ctx *exportBuildContext
+	rebinders := rebindPatternCache{}
 	written := 0
 	for i := range report.Findings {
 		finding := &report.Findings[i]
@@ -63,8 +70,9 @@ func MaterializeResolvedKeyLength(report *entities.InterimReport, result *engine
 					return 0
 				}
 			}
-			bits, ok := agreedSupportingKeyBits(deriveRawSupportingCallsForFinding(ctx, *finding, *asset))
-			if !ok {
+			calls := deriveRawSupportingCallsForFinding(ctx, *finding, *asset)
+			bits, ok := agreedSupportingKeyBits(calls)
+			if !ok || sizedObjectRebound(ctx, calls, rebinders) {
 				continue
 			}
 			// Assets copied from one another may share a metadata map.
@@ -116,4 +124,57 @@ func agreedSupportingKeyBits(calls []callGraphSupportingCall) (int, bool) {
 		bits = *evidence.Bits
 	}
 	return bits, bits > 0
+}
+
+// sizedObjectRebound reports whether a variable a key-size setter works on (its
+// receiver, or the variable its result is bound to) may be bound more than once
+// in the setter's function, or whether that cannot be told. Such a size may
+// belong to another binding of the variable than the finding's.
+func sizedObjectRebound(ctx *exportBuildContext, calls []callGraphSupportingCall, rebinders rebindPatternCache) bool {
+	for i := range calls {
+		evidence := supportingCallKeyLength(&calls[i])
+		if evidence == nil {
+			continue
+		}
+		fn := ctx.graph.Functions[calls[i].FunctionKey]
+		if fn == nil {
+			return true
+		}
+		for j := range fn.Calls {
+			call := &fn.Calls[j]
+			if call.Line != calls[i].StartLine {
+				continue
+			}
+			for _, name := range []string{call.ReceiverVar, call.AssignedVar} {
+				if name != "" && bindingCount(ctx, fn, name, rebinders) > 1 {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// bindingCount counts the lines of fn that may give name a value, its
+// declaration included. The check is lexical and errs towards more: a size
+// left out is acceptable, a wrong one is not. A function whose lines cannot be
+// read counts as rebinding. A graph rebuilt from a fragment that records the
+// lines answers from them.
+func bindingCount(ctx *exportBuildContext, fn *callgraph.FunctionDecl, name string, rebinders rebindPatternCache) int {
+	const unknown = 2
+	if recorded, ok := ctx.graph.RebindLines[fn.ID.String()]; ok {
+		return len(recorded[name])
+	}
+	file := ctx.excerpts().file(ctx.absPath(fn.FilePath))
+	if file.unavailable != "" || fn.StartLine < 1 || fn.EndLine > len(file.lineStarts) {
+		return unknown
+	}
+	patterns := rebinders.patterns(name)
+	count := 0
+	for line := fn.StartLine; line <= fn.EndLine; line++ {
+		if lineMayRebind(string(file.line(line)), patterns) {
+			count++
+		}
+	}
+	return count
 }

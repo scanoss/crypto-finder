@@ -235,3 +235,43 @@ class Sizes {
 		}
 	}
 }
+
+// TestMaterializeResolvedKeyLength_ReboundObjectGetsNoSize checks that a size
+// set on one binding of a variable never reaches the key of another binding:
+// the RSA generator's initialize(2048) must not size the Ed25519 key the
+// reused variable later makes. A variable bound more than once fails closed.
+func TestMaterializeResolvedKeyLength_ReboundObjectGetsNoSize(t *testing.T) {
+	dir := t.TempDir()
+	source := `package keylen;
+
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+
+class Reused {
+    void both() throws Exception {
+        KeyPairGenerator kpg = KeyPairGenerator.getInstance("RSA");
+        kpg.initialize(2048);
+        KeyPair rsa = kpg.generateKeyPair();
+        kpg = KeyPairGenerator.getInstance("Ed25519");
+        KeyPair ed = kpg.generateKeyPair();
+    }
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "Reused.java"), []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	edKey := algorithmAsset(12, "kpg.generateKeyPair()", "")
+	edKey.Metadata = map[string]string{"assetType": "related-crypto-material", "materialType": "private-key", "materialAlgorithm": "Ed25519"}
+	report, result := keyLengthResult(t, dir, "Reused.java", []entities.CryptographicAsset{
+		algorithmAsset(11, `KeyPairGenerator.getInstance("Ed25519")`, "Ed25519"),
+		edKey,
+	})
+	MaterializeResolvedKeyLength(report, result)
+	for _, asset := range report.Findings[0].CryptographicAssets {
+		for _, field := range []string{"keyLength", "materialSize"} {
+			if v, ok := asset.Metadata[field]; ok {
+				t.Errorf("line %d: %s = %q, want none for a key of a rebound generator", asset.StartLine, field, v)
+			}
+		}
+	}
+}
