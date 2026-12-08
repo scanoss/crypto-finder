@@ -158,13 +158,12 @@ func sizedObjectRebound(ctx *exportBuildContext, calls []callGraphSupportingCall
 // bindingCount counts the lines of fn that may give name a value, its
 // declaration included. The check is lexical and errs towards more: a size
 // left out is acceptable, a wrong one is not. A function whose lines cannot be
-// read counts as rebinding. A graph rebuilt from a fragment that records the
-// lines answers from them.
+// read counts as rebinding. It always reads the source: the rebind lines a
+// fragment records (graph.RebindLines) serve the related-material trace and
+// hold neither receivers nor declarations, so a graph rebuilt from a fragment
+// without its source sizes nothing.
 func bindingCount(ctx *exportBuildContext, fn *callgraph.FunctionDecl, name string, rebinders rebindPatternCache) int {
 	const unknown = 2
-	if recorded, ok := ctx.graph.RebindLines[fn.ID.String()]; ok {
-		return len(recorded[name])
-	}
 	file := ctx.excerpts().file(ctx.absPath(fn.FilePath))
 	if file.unavailable != "" || fn.StartLine < 1 || fn.EndLine > len(file.lineStarts) {
 		return unknown

@@ -6,8 +6,10 @@
   classical status is assessed instead of `unassessed` with `key_bits` missing,
   and the CBOM key component is named and sized after it. The size is written
   only when every call that sets a size on that object resolves to the same
-  constant, and only when the scan builds a call graph (`--export-callgraph`,
-  `--export-graph-fragment` or `--scan-dependencies`).
+  constant, never for a variable assigned more than once in its function, and
+  only when the scan builds a call graph (`--export-callgraph`,
+  `--export-graph-fragment` or `--scan-dependencies`) with the source at hand
+  (`annotate` on a fragment without its source writes no size).
 - Callgraph export `resolved_key_length` is now in bits for sizes a library
   takes in bytes: Java lazysodium `Key.generate(sodium, 32)` and
   `cryptoGenericHashKeygen(32)` and AWS KMS

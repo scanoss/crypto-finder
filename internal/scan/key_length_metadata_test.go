@@ -4,12 +4,14 @@
 package scan
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 
 	"github.com/scanoss/reach/callgraph"
+	"github.com/scanoss/reach/graphfrag"
 
 	"github.com/scanoss/crypto-finder/internal/engine"
 	"github.com/scanoss/crypto-finder/internal/entities"
@@ -236,13 +238,9 @@ class Sizes {
 	}
 }
 
-// TestMaterializeResolvedKeyLength_ReboundObjectGetsNoSize checks that a size
-// set on one binding of a variable never reaches the key of another binding:
-// the RSA generator's initialize(2048) must not size the Ed25519 key the
-// reused variable later makes. A variable bound more than once fails closed.
-func TestMaterializeResolvedKeyLength_ReboundObjectGetsNoSize(t *testing.T) {
-	dir := t.TempDir()
-	source := `package keylen;
+// reusedGeneratorSource sizes an RSA generator, then rebinds the variable to
+// an unsized Ed25519 generator; once() binds its generator once.
+const reusedGeneratorSource = `package keylen;
 
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -255,23 +253,101 @@ class Reused {
         kpg = KeyPairGenerator.getInstance("Ed25519");
         KeyPair ed = kpg.generateKeyPair();
     }
+
+    void once() throws Exception {
+        KeyPairGenerator single = KeyPairGenerator.getInstance("RSA");
+        single.initialize(3072);
+        KeyPair kp = single.generateKeyPair();
+    }
 }
 `
-	if err := os.WriteFile(filepath.Join(dir, "Reused.java"), []byte(source), 0o600); err != nil {
+
+// reusedGeneratorAssets are the Ed25519 algorithm and key of both() and the
+// RSA key of once().
+func reusedGeneratorAssets() []entities.CryptographicAsset {
+	key := func(line int, match, algorithm string) entities.CryptographicAsset {
+		asset := algorithmAsset(line, match, "")
+		asset.Metadata = map[string]string{"assetType": "related-crypto-material", "materialType": "private-key", "materialAlgorithm": algorithm}
+		return asset
+	}
+	return []entities.CryptographicAsset{
+		algorithmAsset(11, `KeyPairGenerator.getInstance("Ed25519")`, "Ed25519"),
+		key(12, "kpg.generateKeyPair()", "Ed25519"),
+		key(18, "single.generateKeyPair()", "RSA"),
+	}
+}
+
+// TestMaterializeResolvedKeyLength_ReboundObjectGetsNoSize checks that a size
+// set on one binding of a variable never reaches the key of another binding:
+// the RSA generator's initialize(2048) must not size the Ed25519 key the
+// reused variable later makes. A variable bound more than once fails closed,
+// on a graph a scan builds and on one rebuilt from its fragment (annotate),
+// whose rebind lines do not count a receiver's bindings: with the source the
+// lines are read, without it nothing is sized.
+func TestMaterializeResolvedKeyLength_ReboundObjectGetsNoSize(t *testing.T) {
+	for _, path := range []struct {
+		name       string
+		fragment   bool
+		withSource bool
+		onceSized  string
+	}{
+		{name: "scan", withSource: true, onceSized: "3072"},
+		{name: "fragment with source", fragment: true, withSource: true, onceSized: "3072"},
+		{name: "fragment without source", fragment: true, onceSized: ""},
+	} {
+		t.Run(path.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "Reused.java"), []byte(reusedGeneratorSource), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			report, result := keyLengthResult(t, dir, "Reused.java", reusedGeneratorAssets())
+			if path.fragment {
+				result = fragmentRebuiltResult(t, result, report, path.withSource)
+			}
+			MaterializeResolvedKeyLength(report, result)
+			assets := report.Findings[0].CryptographicAssets
+			for _, asset := range assets[:2] {
+				for _, field := range []string{"keyLength", "materialSize"} {
+					if v, ok := asset.Metadata[field]; ok {
+						t.Errorf("line %d: %s = %q, want none for a key of a rebound generator", asset.StartLine, field, v)
+					}
+				}
+			}
+			if got := assets[2].Metadata["materialSize"]; got != path.onceSized {
+				t.Errorf("once-bound generator key: materialSize = %q, want %q", got, path.onceSized)
+			}
+		})
+	}
+}
+
+// fragmentRebuiltResult exports result's graph as a fragment and rebuilds the
+// call graph from it, as annotate does. Without withSource the graph is rebuilt
+// under a root that holds no source.
+func fragmentRebuiltResult(t *testing.T, result *engine.DepScanResult, report *entities.InterimReport, withSource bool) *engine.DepScanResult {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "fragment.json")
+	if err := writeGraphFragmentJSONFile(file, result); err != nil {
 		t.Fatal(err)
 	}
-	edKey := algorithmAsset(12, "kpg.generateKeyPair()", "")
-	edKey.Metadata = map[string]string{"assetType": "related-crypto-material", "materialType": "private-key", "materialAlgorithm": "Ed25519"}
-	report, result := keyLengthResult(t, dir, "Reused.java", []entities.CryptographicAsset{
-		algorithmAsset(11, `KeyPairGenerator.getInstance("Ed25519")`, "Ed25519"),
-		edKey,
-	})
-	MaterializeResolvedKeyLength(report, result)
-	for _, asset := range report.Findings[0].CryptographicAssets {
-		for _, field := range []string{"keyLength", "materialSize"} {
-			if v, ok := asset.Metadata[field]; ok {
-				t.Errorf("line %d: %s = %q, want none for a key of a rebound generator", asset.StartLine, field, v)
-			}
-		}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
 	}
+	var doc graphfrag.GraphFragmentExport
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc.RestoreElided()
+	doc.ExpandInternalEdges()
+	if !doc.ScanMetadata.RebindLines {
+		t.Fatal("fragment records no rebind lines; the case needs a fragment that does")
+	}
+	root := result.ProjectRoot
+	if !withSource {
+		root = t.TempDir()
+	}
+	for i := range report.Findings {
+		report.Findings[i].FilePath = filepath.Join(root, "Reused.java")
+	}
+	return FragmentScanResult(&doc, root, report)
 }
