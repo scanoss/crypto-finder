@@ -555,8 +555,8 @@ func TestConverter_ConvertCertificateFallbackName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("convertAggregatedAsset() unexpected error: %v", err)
 	}
-	if component.Name != "certificate:10:12:X.509:PEM" {
-		t.Errorf("component name = %q, want location-based fallback", component.Name)
+	if component.Name != "X.509 PEM certificate" {
+		t.Errorf("component name = %q, want type and format", component.Name)
 	}
 }
 

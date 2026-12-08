@@ -19,6 +19,7 @@ package converter
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -214,7 +215,7 @@ func (c *Converter) convertAggregatedAsset(aggregated *AggregatedAsset) (*cdx.Co
 		serialNumber := strings.TrimSpace(asset.Metadata["certificateSerialNumber"])
 		componentName = serialNumber
 		if componentName == "" {
-			componentName = asset.GetKey()
+			componentName = certificateDisplayName(asset.Metadata)
 		}
 
 		baseComponent = &cdx.Component{
@@ -392,6 +393,21 @@ func (c *Converter) buildResolvedMetadata(report *oid.ResolvedReport) *cdx.Metad
 // generateSerialNumber creates a unique BOM serial number.
 func generateSerialNumber() string {
 	return fmt.Sprintf("urn:uuid:%s", uuid.New().String())
+}
+
+// certificateDisplayName names a certificate a scan found without a serial
+// number, which static analysis never has: its type and format, such as
+// "X.509 PEM certificate". Components need not have unique names (the BOM ref
+// is the identity), so certificates found at different sites share it.
+func certificateDisplayName(metadata map[string]string) string {
+	parts := []string{}
+	for _, key := range []string{"certificateType", "certificateFormat"} {
+		value := strings.TrimSpace(metadata[key])
+		if value != "" && !slices.Contains(parts, value) {
+			parts = append(parts, value)
+		}
+	}
+	return strings.Join(append(parts, "certificate"), " ")
 }
 
 // generateBOMRef creates a unique BOM reference for a component.
