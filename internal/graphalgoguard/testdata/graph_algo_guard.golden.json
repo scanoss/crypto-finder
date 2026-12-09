@@ -8,7 +8,7 @@
       "external_calls": 10
     },
     "cpp": {
-      "graph_algo_version": "graph-algo-cpp-6",
+      "graph_algo_version": "graph-algo-cpp-7",
       "sha256": "e03f45e4262a80714e7e6fe2fdfd2be2b1065ffe1681d415112aba611aa08ffe",
       "functions": 4,
       "internal_edges": 3,
@@ -36,8 +36,8 @@
       "external_calls": 11
     },
     "node": {
-      "graph_algo_version": "graph-algo-node-19",
-      "sha256": "2045a71beb9098d4225ec95406dd42cbbfafd8ed6e52d5f1648507d4f19856d2",
+      "graph_algo_version": "graph-algo-node-20",
+      "sha256": "30d5218a67a36fa73e7b6047d8d464c0ab70faf050ec5aa48265b6eccde0868c",
       "functions": 9,
       "internal_edges": 7,
       "external_calls": 26

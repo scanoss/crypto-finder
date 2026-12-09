@@ -31,10 +31,10 @@ enforces both directions.
 |---|---|---|---|
 | Graph algorithm, Java and default | `GraphAlgoVersion` | `graph-algo-47` | Java and every ecosystem without its own id |
 | Graph algorithm, C | `GraphAlgoVersionC` | `graph-algo-c-5` | C graphs |
-| Graph algorithm, C++ | `GraphAlgoVersionCPP` | `graph-algo-cpp-6` | C++ graphs |
+| Graph algorithm, C++ | `GraphAlgoVersionCPP` | `graph-algo-cpp-7` | C++ graphs |
 | Graph algorithm, Python | `GraphAlgoVersionPython` | `graph-algo-py-46` | Python graphs |
 | Graph algorithm, Rust | `GraphAlgoVersionRust` | `graph-algo-rs-15` | Rust graphs |
-| Graph algorithm, Node | `GraphAlgoVersionNode` | `graph-algo-node-19` | JavaScript and TypeScript graphs |
+| Graph algorithm, Node | `GraphAlgoVersionNode` | `graph-algo-node-20` | JavaScript and TypeScript graphs |
 | Graph algorithm, Go | `GraphAlgoVersionGo` | `graph-algo-go-22` | Go graphs |
 | Graph algorithm, Ruby | `GraphAlgoVersionRuby` | `graph-algo-rb-10` | Ruby graphs |
 | Graph algorithm, C# | `GraphAlgoVersionCSharp` | `graph-algo-cs-3` | C# graphs |
