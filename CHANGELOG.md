@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.5] - 2026-12-09
+### Fixed
+- JavaScript and TypeScript reachability: an express app that only routes with `app.get(...)`
+  and reads `req.query` now reaches qs through express's query middleware. Objects named
+  through assignment chains, `this` in functions written through a computed key, and mixins
+  (merge-descriptors, utils-merge, setprototypeof, object-assign, `Object.assign`,
+  `Object.setPrototypeOf`) now resolve. Links reach v0.62.0. Node graphs are now
+  `graph-algo-node-19`; stored Node graphs are stale and are mined again.
+
 ## [1.5.4] - 2026-12-09
 ### Fixed
 - JavaScript and TypeScript reachability: code reached through express and body-parser
