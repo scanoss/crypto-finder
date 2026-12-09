@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.3] - 2026-12-09
+### Fixed
+- Go reachability: a dependency package's initializers (`func init()` and package variable
+  initializers) now run when the application uses the package, a function or method value
+  passed to any call reaches that function, and a local copied from a package variable or bound
+  from named results is typed, so crypto reached only through those paths reads reachable. Links
+  reach v0.60.1. Go graphs are now `graph-algo-go-20`; stored Go graphs are stale and are mined
+  again.
+
 ## [1.5.2] - 2026-12-08
 ### Fixed
 - JavaScript and TypeScript reachability: a function handed over through an array literal, or stored on an object that a host method call then triggers, now has its call-graph edge, so a vulnerable function reached only that way (the axios GHSA-cph5 case) reads reachable. Links reach `v0.59.1`; the Node graph algorithm id is `graph-algo-node-17`, so stored Node graphs from an earlier version are stale and are re-mined.
