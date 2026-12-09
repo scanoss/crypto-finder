@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.4] - 2026-12-09
+### Fixed
+- JavaScript and TypeScript reachability: code reached through express and body-parser
+  (`express.urlencoded()`, `bodyParser.urlencoded()`, `bodyParser()` into `qs.parse`) now reads
+  reachable. A local keeps a known value when another path leaves it unknown, a computed getter
+  export resolves to what its factory returns, depd and `util.deprecate` wrappers resolve to the
+  wrapped function, foreign and whole re-exports are listed as exports, and an unresolved call
+  into a dependency reads unknown instead of unreachable. Links reach v0.61.0. Node graphs are
+  now `graph-algo-node-18`; stored Node graphs are stale and are mined again.
+
 ## [1.5.3] - 2026-12-09
 ### Fixed
 - Go reachability: a dependency package's initializers (`func init()` and package variable
