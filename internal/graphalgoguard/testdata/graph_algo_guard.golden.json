@@ -8,7 +8,7 @@
       "external_calls": 10
     },
     "cpp": {
-      "graph_algo_version": "graph-algo-cpp-7",
+      "graph_algo_version": "graph-algo-cpp-8",
       "sha256": "e03f45e4262a80714e7e6fe2fdfd2be2b1065ffe1681d415112aba611aa08ffe",
       "functions": 4,
       "internal_edges": 3,

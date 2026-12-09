@@ -6,8 +6,9 @@
   call of a member of a parameter (`conn._handle(p)`) reaches what the
   function writes into that member. Findings reached only through these read
   unreachable before.
-- C++ (`graph-algo-cpp-7`): calls link through `using` declarations and
-  directives, overloads of a different arity, overrides and destructors.
-- Links reach v0.68.0. Graph algorithm ids are now `graph-algo-node-20` and
-  `graph-algo-cpp-7`; stored Node and C++ graphs are stale and are mined
+- C++ (`graph-algo-cpp-8`): calls link through `using` declarations and
+  directives, overloads of a different arity, overrides and destructors, and
+  a receiver whose type is written as a type alias is typed.
+- Links reach v0.69.0. Graph algorithm ids are now `graph-algo-node-20` and
+  `graph-algo-cpp-8`; stored Node and C++ graphs are stale and are mined
   again.
