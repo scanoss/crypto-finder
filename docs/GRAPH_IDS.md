@@ -30,15 +30,15 @@ enforces both directions.
 | Id | Constant (in `github.com/scanoss/reach/graphfrag`) | Value today | Covers |
 |---|---|---|---|
 | Graph algorithm, Java and default | `GraphAlgoVersion` | `graph-algo-47` | Java and every ecosystem without its own id |
-| Graph algorithm, C | `GraphAlgoVersionC` | `graph-algo-c-4` | C graphs |
-| Graph algorithm, C++ | `GraphAlgoVersionCPP` | `graph-algo-cpp-5` | C++ graphs |
+| Graph algorithm, C | `GraphAlgoVersionC` | `graph-algo-c-5` | C graphs |
+| Graph algorithm, C++ | `GraphAlgoVersionCPP` | `graph-algo-cpp-6` | C++ graphs |
 | Graph algorithm, Python | `GraphAlgoVersionPython` | `graph-algo-py-46` | Python graphs |
 | Graph algorithm, Rust | `GraphAlgoVersionRust` | `graph-algo-rs-15` | Rust graphs |
 | Graph algorithm, Node | `GraphAlgoVersionNode` | `graph-algo-node-19` | JavaScript and TypeScript graphs |
-| Graph algorithm, Go | `GraphAlgoVersionGo` | `graph-algo-go-21` | Go graphs |
+| Graph algorithm, Go | `GraphAlgoVersionGo` | `graph-algo-go-22` | Go graphs |
 | Graph algorithm, Ruby | `GraphAlgoVersionRuby` | `graph-algo-rb-10` | Ruby graphs |
 | Graph algorithm, C# | `GraphAlgoVersionCSharp` | `graph-algo-cs-3` | C# graphs |
-| Graph-fragment schema | `SchemaVersion` | `graph-fragment-1.41` | The fragment wire format |
+| Graph-fragment schema | `SchemaVersion` | `graph-fragment-1.42` | The fragment wire format |
 | Callgraph schema | `CallgraphSchemaVersion` / `CallgraphInternedSchemaVersion` | `6.14` / `6.18` | The `--export-callgraph` contract (inlined / interned frames) |
 | Interim report format | `schema.InterimFormatVersion` (reach `cryptoreach/schema`) | `1.11` | The findings report |
 
