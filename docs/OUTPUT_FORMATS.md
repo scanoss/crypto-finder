@@ -7,7 +7,7 @@ your consumer needs, then read its section.
 |---|---|---|---|
 | [Interim JSON](#interim-json-format) | `scan` (default), `scan --output`, `annotate --findings-output` | `1.11` (`cryptoreach/schema`, `schemas/`) | Every finding with its metadata |
 | [Call graph export](#call-graph-export) | `scan --export-callgraph` | `6.18` interned (`6.14` with `--export-callgraph-interned-frames=false`) | Call chains and a reachability verdict per finding |
-| [Graph fragment](#graph-fragment-export) | `scan --export-graph-fragment` | `graph-fragment-1.41` | The reusable structural graph, input of `annotate` |
+| [Graph fragment](#graph-fragment-export) | `scan --export-graph-fragment` | `graph-fragment-1.42` | The reusable structural graph, input of `annotate` |
 | [CycloneDX CBOM](#cyclonedx-cbom-format) | `scan --format cyclonedx`, `convert`, `cbom` | CycloneDX 1.7 | A standard inventory for other tools |
 
 Every schema bump is listed in [CHANGELOG.md](../CHANGELOG.md). The version
@@ -374,7 +374,7 @@ artifact X?" The pure model and the stitcher that composes fragments live in the
 public package `github.com/scanoss/reach/graphfrag`, so downstream
 consumers can use one contract instead of reimplementing schema knowledge.
 
-Current schema version: **`graph-fragment-1.41`** (`reach/graphfrag.SchemaVersion`).
+Current schema version: **`graph-fragment-1.42`** (`reach/graphfrag.SchemaVersion`).
 
 Since `graph-fragment-1.3`, a fragment is **self-contained enough to reconstruct
 the two artifacts a live `--scan-dependencies` run would produce** — see
@@ -414,12 +414,13 @@ the missing fields empty and are handled fail-closed):
 | `1.39` | Java fragments (`graph-algo-40`): a function carries `constructs`, the one class every return of it builds as a plain `new T(...)`, as `package.(Type)` (`"org.acme.liba.(Standard)"`). It is written only when every return that yields an object builds that class: a return of `null` is passed over, and any other returned value (a call result, a field, an anonymous class, another class, an expression the parser cannot read) leaves it out. An external call of an application reachability request may carry `receiver_producer`, the key of the dependency function whose result the call's receiver holds (a local bound once, by that one call); a stored fragment never carries it. The stitch types such a receiver with the class its producer constructs and dispatches the call to that class's method only. A `1.38` Java fragment still loads, without `constructs`; a call on its factories' results keeps every candidate. |
 | `1.40` | C# fragments (`graph-algo-cs-3`): an external call whose owner type the caller names through an on-demand `using` carries `candidate_owners`, the fully qualified types the owner can be (the caller's own namespace first, then one per `using` of the file). The stitch re-keys such a call on them only when nothing else resolves it, and keeps the one owner a dependency declares; two owners that resolve to different declarations take no edge. A receiver written with the name of a field, property or event of the file reads as that value and carries none. A `1.39` fragment still loads, without `candidate_owners`; its C# calls into a dependency resolve only when the caller's own graph declares the type. |
 | `1.41` | Optional `functions[].dead_if_uncalled` and `scan_metadata.dead_if_uncalled`: the producing scan's judgement that an application function nothing calls is dead code rather than a root. A `1.40` fragment still loads; every function nothing calls in it may be a root. |
+| `1.42` | C and C++ fragments (`graph-algo-c-5`, `graph-algo-cpp-6`): a function whose address is taken (a handler table, a callback argument, an assignment, a return) and that the graph does not declare is an external call from the function that names it, or from the file's `<varinit:file>` for a file-scope initializer, marked `kind: "address_taken"`. A `1.41` fragment still loads, without those calls. |
 
 ### Structure
 
 | Field | Description |
 |-------|-------------|
-| `schema_version` | Fragment schema version (currently `graph-fragment-1.41`). |
+| `schema_version` | Fragment schema version (currently `graph-fragment-1.42`). |
 | `scan_metadata` | Ecosystem, root module, tool/rules versions, `graph_algo_version` (callgraph-construction algorithm version; cache key for annotate-only re-annotation), and per-array counts. |
 | `functions[]` | Callable nodes. `key` is the stable function identity (`pkg.(Type).name#arity`); also carries `file_path`, `package`, `type`, `name`, signature, etc., and (1.14+) `entry_kind` when the scan recognized the function as an entry point, and (1.15+) `returns_calls`, the callee keys of the calls whose result it returns, and (1.39+, Java) `constructs`, the one class every return of it builds with `new`. |
 | `internal_edges[]` | Caller→callee edges **within** the component (both functions are in this fragment). Each edge may carry `entry_call` (1.2+, see below). A Node call on a merged module object (`H = Object.assign({}, require(a), require(b)); H.f()`, or a chain it heads) carries `candidate_modules` (1.29+): the modules the object combines, sorted; its `target_key` stays caller-local. |
