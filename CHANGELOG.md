@@ -7,6 +7,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-09
+### Fixed
+- Go: a file that a `//go:build` line excludes for the module's Go version
+  (`//go:build !go1.20` in a `go 1.23` module) is no longer scanned. Before,
+  its findings were reported, and a function it declares with the same name as
+  a built file was merged with that function: the finding carried the wrong
+  rule and location, and the built file's own finding could be lost. Variants
+  the scan cannot decide (GOOS, GOARCH, custom tags) now keep their own file,
+  rule and location, and each is reachable through the function's name.
+- C and C++: a function defined in both branches of an `#if` is reached in
+  both bodies. Before, a call or a dispatch table reached only the first body
+  (often an unsupported stub), and the findings of the real implementation in
+  the `#else` branch read unreachable. A C++ overload with the same number of
+  parameters is reached the same way.
+- Java: a `static final` constant inherited from a superclass or interface in
+  the scanned source resolves as an argument value (`new SecretKeySpec(b,
+  KEY_ALG)` in a subclass now reads `"AES"`), like a constant the class
+  declares itself.
+- Java: a `java.lang` type used without an import (`new
+  IllegalArgumentException(..)`, `Math.max`, `System.arraycopy`) resolves to
+  `java.lang` instead of the file's own package or an on-demand import.
+- Links reach v0.63.0. Graph algorithm ids are now `graph-algo-go-21`,
+  `graph-algo-c-4`, `graph-algo-cpp-5` and `graph-algo-47` (Java); stored Go,
+  C, C++ and Java graphs are stale and are mined again.
+- Go (`graph-algo-go-22`): a package initializer runs only for packages the
+  program imports, and a function value converted to a named function type
+  (`gopacket.DecodeFunc(decodeARP)`) is no longer a call of the function that
+  converts it, so findings reached only through such a conversion read as the
+  code runs them.
+- Go: the standard library can be scanned as its own component. A tree whose
+  `go.mod` declares `module std` (GOROOT/src) names its packages as importers
+  spell them (`net/mail`, not `std/net/mail`), and an import of vendored
+  `golang.org/x` code resolves to `vendor/golang.org/x/...`. No stored graph
+  changes for this.
+- C and C++ (`graph-algo-c-5`, `graph-algo-cpp-6`, `graph-fragment-1.42`): a
+  function whose address is taken (`static decoder_fn table[] = {
+  LZ4_decompress_safe };`, a callback argument, `&f`, `&C::m`) is an external
+  call from the function that names it, so a dependency reached only through
+  a function table is reachable.
+- Links reach v0.66.0. Graph algorithm ids are now `graph-algo-go-22`,
+  `graph-algo-c-5` and `graph-algo-cpp-6`; stored Go, C and C++ graphs are
+  stale and are mined again.
+- JavaScript and TypeScript (`graph-algo-node-20`): a package whose
+  `exports` sends Node's first condition to built output the scan skips
+  (axios's `dist/node/axios.cjs`) now publishes its parsed entry, so
+  `require('axios')(..)`, `axios.get(..)` and the ESM import join it; a
+  package without `exports` publishes a deep module's renamed export; and a
+  call of a member of a parameter (`conn._handle(p)`) reaches what the
+  function writes into that member. Findings reached only through these read
+  unreachable before.
+- C++ (`graph-algo-cpp-8`): calls link through `using` declarations and
+  directives, overloads of a different arity, overrides and destructors, and
+  a receiver whose type is written as a type alias is typed.
+- Links reach v0.69.0. Graph algorithm ids are now `graph-algo-node-20` and
+  `graph-algo-cpp-8`; stored Node and C++ graphs are stale and are mined
+  again.
+
 ## [1.5.5] - 2026-12-09
 ### Fixed
 - JavaScript and TypeScript reachability: an express app that only routes with `app.get(...)`
