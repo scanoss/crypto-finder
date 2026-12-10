@@ -31,7 +31,7 @@ enforces both directions.
 |---|---|---|---|
 | Graph algorithm, Java and default | `GraphAlgoVersion` | `graph-algo-47` | Java and every ecosystem without its own id |
 | Graph algorithm, C | `GraphAlgoVersionC` | `graph-algo-c-5` | C graphs |
-| Graph algorithm, C++ | `GraphAlgoVersionCPP` | `graph-algo-cpp-8` | C++ graphs |
+| Graph algorithm, C++ | `GraphAlgoVersionCPP` | `graph-algo-cpp-9` | C++ graphs |
 | Graph algorithm, Python | `GraphAlgoVersionPython` | `graph-algo-py-46` | Python graphs |
 | Graph algorithm, Rust | `GraphAlgoVersionRust` | `graph-algo-rs-15` | Rust graphs |
 | Graph algorithm, Node | `GraphAlgoVersionNode` | `graph-algo-node-20` | JavaScript and TypeScript graphs |

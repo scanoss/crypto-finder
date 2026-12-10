@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-10
+### Fixed
+- C++ (`graph-algo-cpp-9`): a function handed to a constructor (`new T(f, d)`,
+  `new T{f}`, `T{f}`, `T t(f, d)`) has a caller, so a handler a thread pool
+  runs from `new Task(read_func, arg)` no longer reads unreachable.
+- Links reach v0.72.0. The C++ graph algorithm id is now `graph-algo-cpp-9`;
+  stored C++ graphs are stale and are mined again. Other ids are unchanged.
+
 ## [1.6.0] - 2026-12-09
 ### Fixed
 - Go: a file that a `//go:build` line excludes for the module's Go version
