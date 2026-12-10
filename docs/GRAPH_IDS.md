@@ -34,7 +34,7 @@ enforces both directions.
 | Graph algorithm, C++ | `GraphAlgoVersionCPP` | `graph-algo-cpp-9` | C++ graphs |
 | Graph algorithm, Python | `GraphAlgoVersionPython` | `graph-algo-py-46` | Python graphs |
 | Graph algorithm, Rust | `GraphAlgoVersionRust` | `graph-algo-rs-15` | Rust graphs |
-| Graph algorithm, Node | `GraphAlgoVersionNode` | `graph-algo-node-20` | JavaScript and TypeScript graphs |
+| Graph algorithm, Node | `GraphAlgoVersionNode` | `graph-algo-node-21` | JavaScript and TypeScript graphs |
 | Graph algorithm, Go | `GraphAlgoVersionGo` | `graph-algo-go-22` | Go graphs |
 | Graph algorithm, Ruby | `GraphAlgoVersionRuby` | `graph-algo-rb-10` | Ruby graphs |
 | Graph algorithm, C# | `GraphAlgoVersionCSharp` | `graph-algo-cs-3` | C# graphs |
