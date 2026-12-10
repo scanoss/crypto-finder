@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-11
+### Fixed
+- npm (`graph-algo-node-21`): a package whose `main` points at a built bundle
+  (`dist/`, as in axios 1.x) takes its sources (`lib/`) as the entry, so
+  `require('axios')` and `import axios from 'axios'` link the library's code.
+- Links reach v0.73.0. The Node graph algorithm id is now `graph-algo-node-21`;
+  stored JavaScript and TypeScript graphs are stale and are mined again. Other
+  ids are unchanged.
+
 ## [1.6.1] - 2026-12-10
 ### Fixed
 - C++ (`graph-algo-cpp-9`): a function handed to a constructor (`new T(f, d)`,
