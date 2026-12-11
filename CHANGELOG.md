@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rust (`graph-algo-rs-16`): async clients reach their connection code
   (Future/Stream construction to `poll`/`poll_next`), plus match-arm typing,
   re-exports and fields behind `Arc`/`Box`.
-- Links reach v0.75.0 (from v0.73.0). Graph algorithm ids move for C, C++,
+- Links reach v0.75.1 (from v0.73.0). Graph algorithm ids move for C, C++,
   Node, Python and Rust; stored graphs of those languages are stale and are
   mined again. Go, Java, Ruby and C# ids are unchanged.
 
