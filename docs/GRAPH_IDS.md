@@ -30,11 +30,11 @@ enforces both directions.
 | Id | Constant (in `github.com/scanoss/reach/graphfrag`) | Value today | Covers |
 |---|---|---|---|
 | Graph algorithm, Java and default | `GraphAlgoVersion` | `graph-algo-47` | Java and every ecosystem without its own id |
-| Graph algorithm, C | `GraphAlgoVersionC` | `graph-algo-c-5` | C graphs |
-| Graph algorithm, C++ | `GraphAlgoVersionCPP` | `graph-algo-cpp-9` | C++ graphs |
-| Graph algorithm, Python | `GraphAlgoVersionPython` | `graph-algo-py-46` | Python graphs |
-| Graph algorithm, Rust | `GraphAlgoVersionRust` | `graph-algo-rs-15` | Rust graphs |
-| Graph algorithm, Node | `GraphAlgoVersionNode` | `graph-algo-node-21` | JavaScript and TypeScript graphs |
+| Graph algorithm, C | `GraphAlgoVersionC` | `graph-algo-c-6` | C graphs |
+| Graph algorithm, C++ | `GraphAlgoVersionCPP` | `graph-algo-cpp-10` | C++ graphs |
+| Graph algorithm, Python | `GraphAlgoVersionPython` | `graph-algo-py-47` | Python graphs |
+| Graph algorithm, Rust | `GraphAlgoVersionRust` | `graph-algo-rs-16` | Rust graphs |
+| Graph algorithm, Node | `GraphAlgoVersionNode` | `graph-algo-node-22` | JavaScript and TypeScript graphs |
 | Graph algorithm, Go | `GraphAlgoVersionGo` | `graph-algo-go-22` | Go graphs |
 | Graph algorithm, Ruby | `GraphAlgoVersionRuby` | `graph-algo-rb-10` | Ruby graphs |
 | Graph algorithm, C# | `GraphAlgoVersionCSharp` | `graph-algo-cs-3` | C# graphs |

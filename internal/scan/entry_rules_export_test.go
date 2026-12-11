@@ -255,7 +255,10 @@ func TestExportCallGraph_PythonEntryPoints(t *testing.T) {
 		{id: "migration", file: "src/shop/migrations/0001_seed.py", needle: "hashlib.sha3_384(", reachability: reachable, rootKind: framework, first: "Migration"},
 		{id: "migration-nested", file: "src/shop/migrations/sub/0002_nested.py", needle: "hashlib.sha3_224(", reachability: reachable, rootKind: framework, first: "Migration"},
 		{id: "migration-elsewhere", file: "src/shop/ledger.py", needle: "hashlib.pbkdf2_hmac(", reachability: reachable, rootKind: callgraph.RootKindNoCallers, first: "ledger.<module>"},
-		{id: "main-guard", file: "src/shop/batch.py", needle: "hashlib.shake_128(", reachability: reachable, rootKind: callgraph.RootKindMain, first: "batch.<module>"},
+		// Since graph-algo-py-47 (reach v0.75.0) the body of
+		// `if __name__ == "__main__":` is its own main root, <main>, not the
+		// module body.
+		{id: "main-guard", file: "src/shop/batch.py", needle: "hashlib.shake_128(", reachability: reachable, rootKind: callgraph.RootKindMain, first: "batch.<main>"},
 		{id: "console-script", file: "src/shop/cli.py", needle: "hashlib.sha512(", reachability: reachable, rootKind: callgraph.RootKindMain, first: "rotate_keys"},
 		// Handlers registered by call: the handler as a keyword (view_func=,
 		// endpoint=) or a positional argument after the path.

@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.3] - 2026-12-11
+### Fixed
+- npm (`graph-algo-node-22`): a package that defines its exports in a loop of
+  getters (body-parser 1.0-1.11) exposes each file as its own export, and a
+  function used as a namespace (lodash `runInContext`) no longer links every
+  function written onto it.
+- Python (`graph-algo-py-47`): the `if __name__ == "__main__":` body is its own
+  entry (`<main>`), and a property read (`@property`, `cached_property`,
+  `@reify`) calls its getter.
+- C (`graph-algo-c-6`): a function that reads a file-scope table of function
+  pointers or structs references every function the table names.
+- C++ (`graph-algo-cpp-10`): a file whose preprocessor conditionals split a
+  statement is parsed again.
+- Rust (`graph-algo-rs-16`): async clients reach their connection code
+  (Future/Stream construction to `poll`/`poll_next`), plus match-arm typing,
+  re-exports and fields behind `Arc`/`Box`.
+- Links reach v0.75.0 (from v0.73.0). Graph algorithm ids move for C, C++,
+  Node, Python and Rust; stored graphs of those languages are stale and are
+  mined again. Go, Java, Ruby and C# ids are unchanged.
+
 ## [1.6.2] - 2026-12-11
 ### Fixed
 - npm (`graph-algo-node-21`): a package whose `main` points at a built bundle
