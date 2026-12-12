@@ -191,7 +191,11 @@ func renderAssessment(sha string, v verdicts, judged, level riskLevel, reasons [
 		b.WriteString("\n")
 	}
 	if level != riskLow {
-		b.WriteString("A person decides this merge: an approving review from someone other than the author, " +
+		b.WriteString("A person decides this merge")
+		if level == riskMedium {
+			b.WriteString(" unless the gate confirms the temporary Binaries UAT exception")
+		}
+		b.WriteString(": an approving review from someone other than the author, " +
 			"or the `" + riskLabel + "` label added after this assessment (`go run ./scripts/mergeready check`).\n")
 	}
 	return strings.TrimRight(b.String(), "\n") + "\n"

@@ -147,6 +147,10 @@ func TestRenderAssessment(t *testing.T) {
 	if len(m) != 3 || m[1] != head || m[2] != "high" {
 		t.Fatalf("the gate cannot read the marker of:\n%s", body)
 	}
+	medium := renderAssessment(head, v, riskMedium, riskMedium, nil)
+	if !strings.Contains(medium, "level=medium") || !strings.Contains(medium, "Binaries UAT") || strings.Contains(body, "Binaries UAT") {
+		t.Fatal("only the medium assessment should mention the conditional UAT exception")
+	}
 	low := renderAssessment(head, judge("good", "small", "good", "low", "n/a"), riskLow, riskLow, nil)
 	if strings.Contains(low, "Judged") || strings.Contains(low, "A person decides") {
 		t.Fatalf("a low assessment names no floor and asks no one:\n%s", low)

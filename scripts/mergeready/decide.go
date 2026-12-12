@@ -137,10 +137,8 @@ func checkClaudeReview(ctx context.Context, c client, pr pullRequest) []string {
 	if err != nil {
 		return []string{"cannot read the reviews: " + err.Error()}
 	}
-	for _, cm := range comments {
-		if cm.User.Login == reviewBot {
-			return nil
-		}
+	if claudeCommented(comments) {
+		return nil
 	}
 	for _, r := range reviews {
 		if r.User.Login == reviewBot {
@@ -163,9 +161,19 @@ func checkClaudeReview(ctx context.Context, c client, pr pullRequest) []string {
 		riskLabel + "' label"}
 }
 
+func claudeCommented(comments []issueComment) bool {
+	for _, cm := range comments {
+		if cm.User.Login == reviewBot {
+			return true
+		}
+	}
+	return false
+}
+
 // checkMergeRisk requires a merge-risk assessment of the head commit, written
 // by the author's account (the agent opens pull requests as the author and
-// runs mergeready risk). Low passes. Medium or high needs a person: the latest
+// runs mergeready risk). Low passes. Outside the medium-risk Binaries UAT
+// exception, medium and high need a person: the latest
 // review of someone other than the author approving the head commit, or
 // riskLabel added after the assessment, both by an account that can write.
 // The level is never below the path floor, which is recomputed here.
@@ -188,7 +196,14 @@ func checkMergeRisk(ctx context.Context, c client, pr pullRequest) []string {
 	if level == riskLow {
 		return nil
 	}
-	if accepted, err := riskAccepted(ctx, c, pr, assessed); err != nil || accepted {
+	reviews, err := fetchReviews(ctx, c, pr.Number)
+	if err != nil {
+		return []string{"cannot read the reviews: " + err.Error()}
+	}
+	if level == riskMedium && reviewedForUAT(comments, reviews) && inBinaryUAT(ctx, c, pr, paths) {
+		return nil
+	}
+	if accepted, err := riskAccepted(ctx, c, pr, reviews, assessed); err != nil || accepted {
 		if err != nil {
 			return []string{err.Error()}
 		}
@@ -220,11 +235,7 @@ func latestAssessment(pr pullRequest, comments []issueComment) (riskLevel, *issu
 
 // riskAccepted reports whether a person accepted the assessed risk: approved
 // the head commit, or added riskLabel after the assessment.
-func riskAccepted(ctx context.Context, c client, pr pullRequest, assessed *issueComment) (bool, error) {
-	reviews, err := fetchReviews(ctx, c, pr.Number)
-	if err != nil {
-		return false, fmt.Errorf("cannot read the reviews: %w", err)
-	}
+func riskAccepted(ctx context.Context, c client, pr pullRequest, reviews []review, assessed *issueComment) (bool, error) {
 	if approvedByPerson(ctx, c, pr, reviews) {
 		return true, nil
 	}

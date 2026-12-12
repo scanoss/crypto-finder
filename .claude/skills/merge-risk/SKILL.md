@@ -10,7 +10,7 @@ metadata:
 
 # Merge risk
 
-The merge gate (`scripts/mergeready`, run by the `PreToolUse` hook before every merge) refuses a pull request whose head commit has no merge-risk assessment by its author. A low one lets the agent merge. A medium or high one waits for a person: an approving review of the head commit from someone other than the author who can write to the repository, or the `risk-accepted` label added in GitHub after the latest assessment. An agent never adds, removes or asks a tool to set that label; the hook refuses any command that could.
+The merge gate (`scripts/mergeready`, run by the `PreToolUse` hook before every merge) refuses a pull request whose head commit has no merge-risk assessment by its author. A low one lets the agent merge. High risk always requires a person. Medium risk does too, except for the temporary Binaries UAT policy in AGENTS.md. A person can approve the head commit as a writer other than the author, or add the `risk-accepted` label in GitHub after the latest assessment. An agent never adds, removes or asks a tool to set that label; the hook refuses any command that could.
 
 You judge; `go run ./scripts/mergeready risk` scores. It turns your verdicts into a level, raises it to the floor the changed paths set (below), and keeps one comment on the PR for its head commit. You cannot argue the floor down, and you cannot pick the level: judge each category honestly and let the command add it up. The gate recomputes the floor itself.
 
@@ -34,7 +34,7 @@ You judge; `go run ./scripts/mergeready risk` scores. It turns your verdicts int
    ```
 
 4. Check it with `go run ./scripts/mergeready risk --pr <n> --verdicts <file> --dry-run`, then run it without `--dry-run` to post. Post as the PR's author (the account the agent opened it with): the gate reads only the author's assessment. Run it again after every push: an assessment covers one head commit.
-5. Low: merge (`gh pr merge <n> --squash`). Medium or high: tell the person the level and the gaps, link the comment, and stop until they approve or label it.
+5. Run `go run ./scripts/mergeready check --pr <n>` against the target repository. Only merge if it passes. If it asks for a person, tell them the level and gaps, link the comment, and wait for approval or the label. Never lower a verdict to qualify for Binaries UAT.
 
 ## Categories
 
