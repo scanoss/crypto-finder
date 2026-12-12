@@ -3,11 +3,7 @@
 
 package scan
 
-import (
-	"sort"
-
-	"github.com/scanoss/reach/callgraph"
-)
+import "github.com/scanoss/reach/callgraph"
 
 // maxReturnedObjectDepth bounds how many methods a crypto object is followed
 // through when each one returns it to its caller. A helper that returns the
@@ -162,25 +158,6 @@ func (g liveReturnedObjectGraph) calls(fnKey string) []returnedObjectCall {
 func (g liveReturnedObjectGraph) returnsCall(fnKey string, call int) bool {
 	fn := g.ctx.graph.Functions[fnKey]
 	return fn != nil && call >= 0 && call < len(fn.Calls) && returnsCallResult(fn, &fn.Calls[call])
-}
-
-// returnedCallees lists, sorted, the callees whose call result fn returns
-// under returnsCallResult. Each names one call, since returnsCallResult only
-// accepts a callee fn calls once. A graph fragment records the list on the
-// function as returns_calls, which is all the walk needs to run on the
-// fragment.
-func returnedCallees(fn *callgraph.FunctionDecl) []string {
-	if fn == nil || len(fn.ReturnSources) == 0 {
-		return nil
-	}
-	var out []string
-	for i := range fn.Calls {
-		if returnsCallResult(fn, &fn.Calls[i]) {
-			out = append(out, fn.Calls[i].Callee.String())
-		}
-	}
-	sort.Strings(out)
-	return out
 }
 
 // returnsCallResult reports whether fn returns the object call produces:

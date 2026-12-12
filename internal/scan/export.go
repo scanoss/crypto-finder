@@ -17,6 +17,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/scanoss/reach/callgraph"
 	"github.com/scanoss/reach/callgraph/contracts"
+	"github.com/scanoss/reach/fragbuild"
 	"github.com/scanoss/reach/graphfrag"
 	"github.com/scanoss/reach/paramcondition"
 	"github.com/scanoss/reach/purl"
@@ -76,7 +77,7 @@ type exportBuildContext struct {
 	// tracing again.
 	pretraced               map[string]callgraph.CondensedTrace
 	callChainRemainingUses  map[string]int
-	fragmentEdgeResolutions map[string][]fragmentEdgeResolution
+	fragmentEdgeResolutions map[string][]fragbuild.EdgeResolution
 	userPackages            map[string]bool
 	packageSeparator        string
 	// kb holds the ecosystem's callgraph contracts, used to attach contract-role
@@ -112,12 +113,6 @@ type exportBuildContext struct {
 	// from Functions[].Calls (and merged with graph.Callers). Hand-built test
 	// graphs often omit Callers; production graphs have both.
 	callsReverseIndex map[string][]string
-	// combinedHierarchy caches the union of the bytecode-derived
-	// graph.TypeHierarchy and the source-declared hierarchy recovered from
-	// FunctionDecl.OwnerBases. Bare-source scans (mining workspaces) index no
-	// jars, so without the source edges every fragment function would export
-	// empty CompatibleCanonicalSignatures. Built lazily by combinedTypeHierarchy.
-	combinedHierarchy map[string][]string
 	// callChainTruncated records, per containing-function key, whether the
 	// bounded reverse trace hit a cap (max depth / max chains). Surfaced as
 	// analysis.call_chains=partial (6.8+).
@@ -329,6 +324,13 @@ type callGraphParameter struct {
 	ArgumentExpression string             `json:"argument_expression,omitempty"`
 	ResolvedValue      string             `json:"resolved_value,omitempty"`
 	SourceNodes        []exportSourceNode `json:"source_nodes,omitempty"`
+}
+
+func (p *callGraphParameter) argumentText() string {
+	if p.Keyword != "" {
+		return p.Keyword + "=" + p.ArgumentExpression
+	}
+	return p.ArgumentExpression
 }
 
 type callGraphFindingLocation struct {
@@ -1540,7 +1542,7 @@ func newExportBuildContextWithUserPackages(result *engine.DepScanResult, finding
 		callChainCache:          make(map[string][][]callGraphChainNode),
 		callChainRawCache:       make(map[string][]callgraph.CallChain),
 		callChainRemainingUses:  make(map[string]int),
-		fragmentEdgeResolutions: indexFragmentEdgeResolutions(result.CallGraph),
+		fragmentEdgeResolutions: fragbuild.IndexFragmentEdgeResolutions(result.CallGraph),
 		exportLocations:         newExportMemo[normalizedExportLocation](),
 		callsBySignature:        newExportMemo[map[string][]*callgraph.FunctionCall](),
 		calleeSignatureKeys:     newExportMemo[string](),
@@ -3045,7 +3047,7 @@ func mergeCallParameters( //nolint:gocognit // complexity predates the lint gate
 		}
 		if keyword, value := splitKeywordArgument(expr, ctx.ecosystem); keyword != "" {
 			p.Keyword, expr = keyword, value
-			p.Type = pythonKeywordParameterType(callee, keyword)
+			p.Type = fragbuild.PythonKeywordParameterType(callee, keyword)
 		} else {
 			p.Type = resolveExportParameterType(ctx.graph, calleeID, callee, i)
 		}

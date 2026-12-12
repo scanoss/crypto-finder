@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/scanoss/reach/callgraph"
+	"github.com/scanoss/reach/fragbuild"
 	"github.com/scanoss/reach/graphfrag"
 )
 
@@ -87,7 +88,7 @@ func (g *evidenceGraph) context(maxChains int) *exportBuildContext {
 		graph:                   g.graph,
 		packageSeparator:        ".",
 		userPackages:            map[string]bool{"com.app": true},
-		fragmentEdgeResolutions: indexFragmentEdgeResolutions(g.graph),
+		fragmentEdgeResolutions: fragbuild.IndexFragmentEdgeResolutions(g.graph),
 		maxChainsBudget:         maxChains,
 	}
 	ensureCallChainCaches(ctx)

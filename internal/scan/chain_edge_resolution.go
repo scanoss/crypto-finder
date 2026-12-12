@@ -18,6 +18,7 @@ package scan
 
 import (
 	"github.com/scanoss/reach/callgraph"
+	"github.com/scanoss/reach/fragbuild"
 )
 
 // applyChainEdgeResolution stamps how the call from caller to the frame's
@@ -42,16 +43,16 @@ func applyChainEdgeResolution(ctx *exportBuildContext, node *callGraphChainNode,
 
 // chainEdgeResolution is the classification applyChainEdgeResolution stamps
 // for the call from caller to callee; false when the builder recorded none.
-func chainEdgeResolution(ctx *exportBuildContext, caller, callee callgraph.CallChainStep) (fragmentEdgeResolution, bool) {
+func chainEdgeResolution(ctx *exportBuildContext, caller, callee callgraph.CallChainStep) (fragbuild.EdgeResolution, bool) {
 	if ctx == nil {
-		return fragmentEdgeResolution{}, false
+		return fragbuild.EdgeResolution{}, false
 	}
 	// Read only what the builder recorded: an edge it did not classify (added
 	// by a later resolution pass) is left without entry_resolution rather
 	// than claimed exact.
-	variants := ctx.fragmentEdgeResolutions[fragmentEdgePairKey(caller.Function.String(), callee.Function.String())]
+	variants := ctx.fragmentEdgeResolutions[fragbuild.FragmentEdgePairKey(caller.Function.String(), callee.Function.String())]
 	if len(variants) == 0 {
-		return fragmentEdgeResolution{}, false
+		return fragbuild.EdgeResolution{}, false
 	}
 	chosen, matched := variants[0], false
 	for i := range variants {
