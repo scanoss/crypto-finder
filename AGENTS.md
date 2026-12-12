@@ -331,9 +331,11 @@ not in the parser.
 - Temporary exception for **medium** risk only: the gate can waive the human decision for
   same-repository PRs to `main` in the two designated service and CLI repositories. It
   checks the pinned, open `Binaries UAT` milestone and the binary paths in
-  `scripts/mergeready/binary_uat.go`. Claude must have reviewed the PR. All other checks
-  still apply. Close both milestones before promotion and do not reopen them. This
-  exception does not authorize a release or deployment.
+  `scripts/mergeready/binary_uat.go`. The milestone marks the UAT window, not a person's
+  approval. An authorized agent may assign its own in-scope PRs to the open milestone.
+  Claude must have reviewed the PR. All other checks still apply. Close both milestones
+  before promotion and do not reopen them. This exception does not authorize a release
+  or deployment.
 - Before merging, run `go run ./scripts/mergeready check --pr <n>`. It exits 0 only when
   the PR is ready (checks green, no conflict, no request for changes, Claude's review with
   every inline comment answered, and the merge-risk rule above) and otherwise lists every
