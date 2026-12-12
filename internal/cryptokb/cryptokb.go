@@ -11,6 +11,8 @@ package cryptokb
 
 import (
 	"embed"
+	"io/fs"
+	"maps"
 
 	"github.com/scanoss/reach/callgraph/contracts"
 )
@@ -20,7 +22,21 @@ var files embed.FS
 
 func init() {
 	contracts.SetSource(files)
-	contracts.SetHints(hints)
+	contracts.SetHints(Hints())
+}
+
+// Files returns the embedded knowledge-base YAML filesystem.
+func Files() fs.FS {
+	return files
+}
+
+// Hints returns a defensive copy of the language-level contracts hints for the
+// crypto KB so callers cannot mutate package-level state.
+func Hints() contracts.Hints {
+	return contracts.Hints{
+		JavaWildcardTypePackages: maps.Clone(hints.JavaWildcardTypePackages),
+		InferenceTriggerTypes:    maps.Clone(hints.InferenceTriggerTypes),
+	}
 }
 
 // Load returns the merged crypto KB of one ecosystem. It is
