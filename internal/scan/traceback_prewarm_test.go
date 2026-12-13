@@ -6,18 +6,59 @@ package scan
 import (
 	"bytes"
 	"fmt"
+	"go/build"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/scanoss/reach/callgraph"
 
 	"github.com/scanoss/crypto-finder/internal/engine"
 	"github.com/scanoss/crypto-finder/internal/entities"
 )
 
 const prewarmFindingCount = 400
+
+var exportedAtField = regexp.MustCompile(`"exported_at": ?"[^"]*"`)
+
+// prewarmGoFixture builds a real Go call graph large enough to exercise
+// concurrent traceback prewarm across many functions.
+func prewarmGoFixture(t *testing.T) *engine.DepScanResult {
+	t.Helper()
+	_, testFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	internalDir := filepath.Dir(filepath.Dir(testFile))
+	packages := []string{"scan", "engine"}
+	goDirs := make([]callgraph.PackageDir, 0, len(packages)+1)
+	for _, pkg := range packages {
+		goDirs = append(goDirs, callgraph.PackageDir{
+			Dir:        filepath.Join(internalDir, pkg),
+			ImportPath: "github.com/scanoss/crypto-finder/internal/" + pkg,
+		})
+	}
+	engineCallgraph, err := build.Import("github.com/scanoss/reach/callgraph", internalDir, build.FindOnly)
+	if err != nil {
+		t.Fatalf("locate github.com/scanoss/reach/callgraph: %v", err)
+	}
+	goDirs = append(goDirs, callgraph.PackageDir{Dir: engineCallgraph.Dir, ImportPath: engineCallgraph.ImportPath})
+	goGraph, err := callgraph.NewBuilderForEcosystem("go", callgraph.NewGoParser()).BuildFromDirectories(goDirs, nil)
+	if err != nil {
+		t.Fatalf("BuildFromDirectories(go): %v", err)
+	}
+	return &engine.DepScanResult{
+		Report:      &entities.InterimReport{Tool: entities.ToolInfo{Name: "crypto-finder", Version: "test"}},
+		CallGraph:   goGraph,
+		ProjectRoot: internalDir,
+		RootModule:  "github.com/scanoss/crypto-finder",
+		Ecosystem:   "go",
+	}
+}
 
 // withGOMAXPROCS runs fn with GOMAXPROCS set to n, which sizes both the
 // traceback prewarm and the edge build. Callers must not be parallel tests.
@@ -32,7 +73,7 @@ func withGOMAXPROCS(t *testing.T, n int, fn func()) {
 // that many distinct functions.
 func withSyntheticFindings(t *testing.T) *engine.DepScanResult {
 	t.Helper()
-	result := *parallelEdgeFixtures(t)["go"]
+	result := *prewarmGoFixture(t)
 	graph := result.CallGraph
 	findings := make([]entities.Finding, 0, prewarmFindingCount)
 	for _, key := range sortedKeys(graph.Functions) {

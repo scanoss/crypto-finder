@@ -2,7 +2,7 @@
   "ecosystems": {
     "c": {
       "graph_algo_version": "graph-algo-c-6",
-      "sha256": "6f4fdb3f90a53f5239eb220b5ce9983c54f0105f1b4b9b260d17e72aacb5b002",
+      "sha256": "01c87869a645c284b48d4ee45f8552c64cd2e3994e9b5b27a147a5c14d41706d",
       "functions": 5,
       "internal_edges": 2,
       "external_calls": 10
@@ -23,7 +23,7 @@
     },
     "go": {
       "graph_algo_version": "graph-algo-go-22",
-      "sha256": "ce5c8f4002e589efd45108499d0ff6daacab6265aacf257c0595264405f52e40",
+      "sha256": "ae4d928c9221338d45ca57b4f866453128e68850528250a0697f6593ccdffe54",
       "functions": 15,
       "internal_edges": 15,
       "external_calls": 16
@@ -37,14 +37,14 @@
     },
     "node": {
       "graph_algo_version": "graph-algo-node-23",
-      "sha256": "30d5218a67a36fa73e7b6047d8d464c0ab70faf050ec5aa48265b6eccde0868c",
+      "sha256": "508053025becde3aa6dbb8e095fb9c892d8983695705f914ce431d78fc653e1f",
       "functions": 9,
       "internal_edges": 7,
       "external_calls": 26
     },
     "python": {
       "graph_algo_version": "graph-algo-py-47",
-      "sha256": "19bb5bb21222d4dca2df6ed87324f5f55cbbac24f42966762dfb2edc26aa7857",
+      "sha256": "fc21a4115ac0fcec86b2b5e0519ae3d6e5e786b22388513fec0f03ccba3084a9",
       "functions": 54,
       "internal_edges": 48,
       "external_calls": 97
@@ -58,7 +58,7 @@
     },
     "rust": {
       "graph_algo_version": "graph-algo-rs-16",
-      "sha256": "d32085462dadefb62ce760c6f7bdd1b373b98d8499eb6ccf13b9dedd6181c8df",
+      "sha256": "4c2e0cfc8af6212a5a38da472cf49b01c19d639cf823eb64dcb647bd9d8df4a4",
       "functions": 12,
       "internal_edges": 4,
       "external_calls": 15

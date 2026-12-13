@@ -11,6 +11,7 @@ import (
 
 	"github.com/scanoss/reach/callgraph"
 	"github.com/scanoss/reach/callgraph/contracts"
+	"github.com/scanoss/reach/fragbuild"
 	"github.com/scanoss/reach/graphfrag"
 
 	"github.com/scanoss/crypto-finder/internal/engine"
@@ -968,13 +969,13 @@ func TestChainIDForLine(t *testing.T) {
 			{Callee: callgraph.FunctionID{Package: "com.x", Type: "C", Name: "noChain#0"}, Line: 12, ChainID: ""},
 		},
 	}
-	if got := chainIDForLine(fn, 8); got != "167" {
+	if got := fragbuild.ChainIDForLine(fn, 8); got != "167" {
 		t.Errorf("chainIDForLine(line 8) = %q, want 167 (shared fluent chain id)", got)
 	}
-	if got := chainIDForLine(fn, 12); got != "" {
+	if got := fragbuild.ChainIDForLine(fn, 12); got != "" {
 		t.Errorf("chainIDForLine(line 12) = %q, want empty (no chained call there)", got)
 	}
-	if got := chainIDForLine(nil, 8); got != "" {
+	if got := fragbuild.ChainIDForLine(nil, 8); got != "" {
 		t.Errorf("chainIDForLine(nil) = %q, want empty", got)
 	}
 }
@@ -1032,7 +1033,7 @@ func TestFlattenGraphFragmentEntryPoints_PopulatesParameterRoles(t *testing.T) {
 func TestSortedFragmentEdges_PreserveSameLineColumnIdentity(t *testing.T) {
 	t.Parallel()
 
-	internal := sortedFragmentEdges([]graphfrag.GraphFragmentEdge{
+	internal := fragbuild.SortedFragmentEdges([]graphfrag.GraphFragmentEdge{
 		{CallerKey: "caller", CalleeKey: "callee", Line: 7, StartCol: 20, EndCol: 30, Resolution: string(graphfrag.ResolutionInterfaceDispatch)},
 		{CallerKey: "caller", CalleeKey: "callee", Line: 7, StartCol: 4, EndCol: 14, Resolution: string(graphfrag.ResolutionInterfaceDispatch)},
 	})
@@ -1040,7 +1041,7 @@ func TestSortedFragmentEdges_PreserveSameLineColumnIdentity(t *testing.T) {
 		t.Fatalf("internal same-line identities lost or unstable: %+v", internal)
 	}
 
-	external := sortedFragmentExternalCalls([]graphfrag.GraphFragmentExternal{
+	external := fragbuild.SortedFragmentExternalCalls([]graphfrag.GraphFragmentExternal{
 		{CallerKey: "caller", TargetKey: "callee", Line: 7, StartCol: 20, EndCol: 30, Resolution: string(graphfrag.ResolutionInterfaceDispatch)},
 		{CallerKey: "caller", TargetKey: "callee", Line: 7, StartCol: 4, EndCol: 14, Resolution: string(graphfrag.ResolutionInterfaceDispatch)},
 	})

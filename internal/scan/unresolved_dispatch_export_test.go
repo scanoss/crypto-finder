@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/scanoss/reach/callgraph"
+	"github.com/scanoss/reach/fragbuild"
 	"github.com/scanoss/reach/graphfrag"
 )
 
@@ -45,7 +46,7 @@ func dispatchChainContext(typedRoute bool) (*exportBuildContext, *callgraph.Func
 		graph:                   graph,
 		packageSeparator:        ".",
 		userPackages:            map[string]bool{"com.app": true},
-		fragmentEdgeResolutions: indexFragmentEdgeResolutions(graph),
+		fragmentEdgeResolutions: fragbuild.IndexFragmentEdgeResolutions(graph),
 	}
 	ensureCallChainCaches(ctx)
 	ctx.callChainRemainingUses[target.ID.String()] = 1

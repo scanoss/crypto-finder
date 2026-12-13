@@ -6,6 +6,8 @@ package scan
 import (
 	"testing"
 
+	"github.com/scanoss/reach/fragbuild"
+
 	"github.com/scanoss/crypto-finder/internal/scanner/cards"
 )
 
@@ -24,7 +26,7 @@ func TestFragmentCarriesCallsCoversEveryCompiledLanguage(t *testing.T) {
 		if !language.Compiled || portInFlight[language.Ecosystem] {
 			continue
 		}
-		if !fragmentCarriesCalls(&exportBuildContext{ecosystem: language.Ecosystem}) {
+		if !fragbuild.FragmentCarriesCalls(&fragbuild.Context{Ecosystem: language.Ecosystem}) {
 			t.Errorf("the cards engine compiles %s but a %s fragment leaves the parser's calls out: add its ecosystem to fragmentCarriesCalls",
 				language.Name, language.Ecosystem)
 		}
@@ -35,7 +37,7 @@ func TestFragmentCarriesCallsCoversEveryCompiledLanguage(t *testing.T) {
 // exception: drop it, or the guard stops covering that language.
 func TestPortInFlightExceptionsAreStillNeeded(t *testing.T) {
 	for ecosystem := range portInFlight {
-		if fragmentCarriesCalls(&exportBuildContext{ecosystem: ecosystem}) {
+		if fragbuild.FragmentCarriesCalls(&fragbuild.Context{Ecosystem: ecosystem}) {
 			t.Errorf("%s carries the parser's calls now: remove it from portInFlight", ecosystem)
 		}
 	}

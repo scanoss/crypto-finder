@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/scanoss/reach/callgraph"
+	"github.com/scanoss/reach/fragbuild"
 	"github.com/scanoss/reach/graphfrag"
 
 	"github.com/scanoss/crypto-finder/internal/engine"
@@ -144,13 +145,13 @@ func TestParameterArgumentSlot_KeywordParameter(t *testing.T) {
 func TestPythonKeywordParameterType(t *testing.T) {
 	t.Parallel()
 	callee := &callgraph.FunctionDecl{Parameters: []callgraph.FunctionParameter{{Name: "data", Type: "bytes"}, {Name: "alg", Type: " str "}}}
-	if got := pythonKeywordParameterType(callee, "alg"); got != "str" {
+	if got := fragbuild.PythonKeywordParameterType(callee, "alg"); got != "str" {
 		t.Errorf("type of alg = %q, want str", got)
 	}
-	if got := pythonKeywordParameterType(callee, "nope"); got != "" {
+	if got := fragbuild.PythonKeywordParameterType(callee, "nope"); got != "" {
 		t.Errorf("type of an undeclared keyword = %q", got)
 	}
-	if got := pythonKeywordParameterType(nil, "alg"); got != "" {
+	if got := fragbuild.PythonKeywordParameterType(nil, "alg"); got != "" {
 		t.Errorf("type without a callee = %q", got)
 	}
 }

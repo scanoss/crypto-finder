@@ -352,128 +352,17 @@ func exportGraphFragment(path string, result *engine.DepScanResult) error {
 }
 
 func writeGraphFragmentJSONFile(path string, result *engine.DepScanResult) error {
+	var findings []entities.Finding
+	var toolName, toolVersion, rulesVersion string
+	if result != nil && result.Report != nil {
+		findings = result.Report.Findings
+		toolName = result.Report.Tool.Name
+		toolVersion = result.Report.Tool.Version
+		rulesVersion = result.Report.Rules.Version
+	}
 	return utils.WriteFileAtomic(path, 0o600, func(file *os.File) error {
-		bw := bufio.NewWriterSize(file, 1<<20)
-		writer := graphFragmentJSONWriter{w: bw}
-		if err := writer.writeResult(result); err != nil {
-			return err
-		}
-		return bw.Flush()
+		return writeGraphFragmentWithFindings(file, result, findings, toolName, toolVersion, rulesVersion)
 	})
-}
-
-func (w *graphFragmentJSONWriter) writeResult(result *engine.DepScanResult) error {
-	if _, err := w.w.WriteString("{\n"); err != nil {
-		return err
-	}
-	if err := w.writeField("schema_version", graphfrag.SchemaVersion); err != nil {
-		return err
-	}
-
-	ctx := newExportBuildContext(result)
-	meta := buildGraphFragmentScanMetadata(result)
-	var err error
-	var functionIndex map[string]int
-	functionIndex, meta.FunctionCount, err = w.writeFunctions(ctx)
-	if err != nil {
-		return err
-	}
-	sourceLines := newFragmentSourceLines(ctx)
-	sourceLines.addIncludes()
-	meta.InternalEdges, meta.ExternalCalls, err = w.writeEdges(ctx, functionIndex, sourceLines)
-	if err != nil {
-		return err
-	}
-	if err := w.writeConstantRefs(ctx, functionIndex, sourceLines); err != nil {
-		return err
-	}
-
-	cryptoAnnotations, supportingCalls, entryPoints := materializeGraphFragmentCrypto(ctx, result, functionIndex)
-	meta.CryptoOps = len(cryptoAnnotations)
-	if err := writeGraphFragmentArrayField(w, "crypto_annotations", cryptoAnnotations, true); err != nil {
-		return err
-	}
-	meta.SupportingCalls = len(supportingCalls)
-	if err := writeGraphFragmentArrayField(w, "supporting_calls", supportingCalls, true); err != nil {
-		return err
-	}
-	meta.CryptoEntryPoints = len(entryPoints)
-	if err := writeGraphFragmentArrayField(w, "crypto_entry_points", entryPoints, true); err != nil {
-		return err
-	}
-	if supertypes := result.CallGraph.ExportSupertypes(); len(supertypes) > 0 {
-		// Lets a server stitching components follow a call on a supertype to
-		// its implementation in another component.
-		if err := w.writeField("supertypes", supertypes); err != nil {
-			return err
-		}
-	}
-	if providers := result.CallGraph.ServiceProviders; len(providers) > 0 {
-		// Lets a server stitching components dispatch a call on a service
-		// type to the implementations a component registers for it.
-		if err := w.writeField("service_providers", providers); err != nil {
-			return err
-		}
-	}
-	if text := sourceLines.text(); len(text) > 0 {
-		if err := w.writeField("source_lines", text); err != nil {
-			return err
-		}
-	}
-	if signatures := buildGraphFragmentExternalSignatures(ctx); len(signatures) > 0 {
-		if err := w.writeField("external_signatures", signatures); err != nil {
-			return err
-		}
-	}
-	if err := w.writeRebindLines(ctx, functionIndex, &meta); err != nil {
-		return err
-	}
-	if imports := buildGraphFragmentImports(ctx); len(imports) > 0 {
-		if err := w.writeField("imports", imports); err != nil {
-			return err
-		}
-	}
-	if objects := buildGraphFragmentObjectLiterals(ctx); len(objects) > 0 {
-		if err := w.writeField("object_literals", objects); err != nil {
-			return err
-		}
-	}
-	if reads := buildGraphFragmentPropertyReads(ctx); len(reads) > 0 {
-		if err := w.writeField("property_reads", reads); err != nil {
-			return err
-		}
-	}
-	if items := buildGraphFragmentItems(ctx); len(items) > 0 {
-		if err := w.writeField("items", items); err != nil {
-			return err
-		}
-	}
-	if exprs := buildGraphFragmentBinaryExprs(ctx); len(exprs) > 0 {
-		if err := w.writeField("binary_exprs", exprs); err != nil {
-			return err
-		}
-	}
-	if literals := buildGraphFragmentStrings(ctx); len(literals) > 0 {
-		if err := w.writeField("strings", literals); err != nil {
-			return err
-		}
-	}
-	if exports := fragmentExports(ctx.graph); len(exports) > 0 {
-		if err := w.writeField("exports", exports); err != nil {
-			return err
-		}
-	}
-	if paths := ctx.graph.PythonPublicPaths; len(paths) > 0 {
-		if err := w.writeField("public_paths", paths); err != nil {
-			return err
-		}
-	}
-	w.setElided(&meta)
-	if err := w.writeField("scan_metadata", meta); err != nil {
-		return err
-	}
-	_, err = w.w.WriteString("\n}\n")
-	return err
 }
 
 // buildGraphFragmentExport is the raw fixture helper; production must use BuildGraphFragmentExport.
@@ -484,78 +373,13 @@ func buildGraphFragmentExport(result *engine.DepScanResult) graphfrag.GraphFragm
 
 // buildGraphFragmentProjection reads finalized report data without mutating it.
 func buildGraphFragmentProjection(result *engine.DepScanResult) graphfrag.GraphFragmentExport {
-	out := graphfrag.GraphFragmentExport{
-		SchemaVersion: graphfrag.SchemaVersion,
-		ScanMetadata:  buildGraphFragmentScanMetadata(result),
+	var findings []entities.Finding
+	var toolName, toolVersion, rulesVersion string
+	if result != nil && result.Report != nil {
+		findings = result.Report.Findings
+		toolName = result.Report.Tool.Name
+		toolVersion = result.Report.Tool.Version
+		rulesVersion = result.Report.Rules.Version
 	}
-	if result.CallGraph == nil {
-		return out
-	}
-
-	ctx := newExportBuildContext(result)
-
-	functionKeys := make([]string, 0, len(result.CallGraph.Functions))
-	for key := range result.CallGraph.Functions {
-		functionKeys = append(functionKeys, key)
-	}
-	sort.Strings(functionKeys)
-
-	// Same numbering the streaming writer assigns, and built here rather than
-	// re-derived later: a route resolved against a different order would name
-	// the wrong functions and still look well-formed.
-	functionIndex := make(map[string]int, len(functionKeys))
-	for _, key := range functionKeys {
-		decl := result.CallGraph.Functions[key]
-		functionIndex[key] = len(out.Functions)
-		out.Functions = append(out.Functions, buildGraphFragmentFunction(ctx, decl.ID, decl))
-	}
-	out.InternalEdges, out.ExternalCalls = buildGraphFragmentResolvedEdges(ctx)
-	out.Supertypes = result.CallGraph.ExportSupertypes()
-	out.ServiceProviders = result.CallGraph.ServiceProviders
-	out.ConstantRefs = buildGraphFragmentConstantRefs(ctx, functionIndex)
-	out.AttributeStores = buildGraphFragmentAttributeStores(ctx, functionIndex)
-	out.LocalBindings = buildGraphFragmentLocalBindings(ctx, functionIndex)
-	out.Declarations, out.Casts = buildGraphFragmentDeclarations(ctx, functionIndex)
-	out.CallAnchors = buildGraphFragmentCallAnchors(ctx, functionIndex)
-	out.ExternalSignatures = buildGraphFragmentExternalSignatures(ctx)
-	out.SourceLines = graphFragmentSourceLines(ctx, &out)
-	out.RebindLines = buildGraphFragmentRebinds(ctx, functionIndex)
-	out.Imports = buildGraphFragmentImports(ctx)
-	out.ObjectLiterals = buildGraphFragmentObjectLiterals(ctx)
-	out.PropertyReads = buildGraphFragmentPropertyReads(ctx)
-	out.Items = buildGraphFragmentItems(ctx)
-	out.BinaryExprs = buildGraphFragmentBinaryExprs(ctx)
-	if literals := buildGraphFragmentStrings(ctx); len(literals) > 0 {
-		out.Strings = literals
-	}
-	out.Exports = fragmentExports(result.CallGraph)
-	out.PublicPaths = result.CallGraph.PythonPublicPaths
-	out.ScanMetadata.RebindLines = writesRebindLines(ctx)
-
-	out.CryptoAnnotations, out.SupportingCalls, out.CryptoEntryPoints = materializeGraphFragmentCrypto(ctx, result, functionIndex)
-	out.ScanMetadata.FunctionCount = len(out.Functions)
-	out.ScanMetadata.InternalEdges = len(out.InternalEdges)
-	out.ScanMetadata.ExternalCalls = len(out.ExternalCalls)
-	out.ScanMetadata.CryptoOps = len(out.CryptoAnnotations)
-	out.ScanMetadata.SupportingCalls = len(out.SupportingCalls)
-	out.ScanMetadata.CryptoEntryPoints = len(out.CryptoEntryPoints)
-	return out
-}
-
-// materializeGraphFragmentCrypto builds crypto_annotations, supporting_calls, and
-// crypto_entry_points in one pass over findings. Supporting-call derivation and
-// structural reachability chains are computed once per asset (not three times).
-func materializeGraphFragmentCrypto(
-	ctx *exportBuildContext,
-	result *engine.DepScanResult,
-	functionIndex map[string]int,
-) (
-	[]graphfrag.GraphFragmentCryptoOp,
-	[]graphfrag.GraphFragmentSupporting,
-	[]graphfrag.GraphFragmentCryptoEntryPoint,
-) {
-	if result == nil || result.Report == nil {
-		return nil, nil, nil
-	}
-	return materializeGraphFragmentCryptoFromFindings(ctx, result, result.Report.Findings, functionIndex)
+	return buildGraphFragmentWithFindings(result, findings, toolName, toolVersion, rulesVersion)
 }

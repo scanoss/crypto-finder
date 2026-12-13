@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/scanoss/reach/callgraph"
+	"github.com/scanoss/reach/fragbuild"
 )
 
 // A C# call names its owner through an on-demand using, so its target is keyed
@@ -25,8 +26,8 @@ func TestBuildFragmentExternalCallCandidateOwners(t *testing.T) {
 		{ecosystem: ecosystemJava, want: nil},
 	} {
 		call := &callgraph.FunctionCall{OwnerAlternatives: alternatives}
-		got := buildFragmentExternalCall(&exportBuildContext{graph: &callgraph.CallGraph{}, ecosystem: tc.ecosystem}, nil, call,
-			"App.(Service).Run#1", "App.(Sm4Engine).Init#2", 4, fragmentEdgeResolution{})
+		got := fragbuild.BuildFragmentExternalCall(&fragbuild.Context{Graph: &callgraph.CallGraph{}, Ecosystem: tc.ecosystem}, nil, call,
+			"App.(Service).Run#1", "App.(Sm4Engine).Init#2", 4, fragbuild.EdgeResolution{})
 		if !slices.Equal(got.CandidateOwners, tc.want) {
 			t.Errorf("%s: candidate_owners = %q, want %q", tc.ecosystem, got.CandidateOwners, tc.want)
 		}
