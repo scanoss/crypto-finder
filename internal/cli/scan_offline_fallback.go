@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -26,11 +27,9 @@ import (
 // offline path (scan_offline.go), the dependencies the SCANOSS API holds no
 // reachability data for, and serves those answers as if the API had given
 // them. The local answer comes from one stitch over the whole request, in
-// which the dependencies without data and every dependency that leads to
-// one in the resolved tree are mined; the others are served without a graph
-// and spliced out, as the API splices a dependency it has no data for. Only
-// the dependencies without data take the local answer: the API's answer
-// stands for every other.
+// which we mine missing dependencies, those with verdicts blocked by a
+// missing graph, and their ancestors. For dependencies with API data only
+// the blocked verdicts can change.
 
 var scanNoOfflineFallback bool
 
@@ -120,8 +119,17 @@ func fillWithoutDataOffline(ctx context.Context, answer *api.ApplicationReachabi
 	if len(purls) == 0 {
 		return report
 	}
+	blocked := make(map[string]int)
+	for i, dep := range answer.Dependencies {
+		if dep.InfoCode == string(pr.InfoReady) && slices.ContainsFunc(dep.Findings, func(f api.ApplicationFinding) bool {
+			return slices.ContainsFunc(f.CryptographicAssets, blockedVerdict)
+		}) {
+			blocked[fallbackKey(dep.Purl, dep.Version)] = i
+			purls = append(purls, dep.Purl)
+		}
+	}
 	report.ran = true
-	log.Info().Int("dependencies", len(purls)).Msg("The SCANOSS API holds no reachability data for some dependencies; answering them offline")
+	log.Info().Int("dependencies", len(without)).Msg("The SCANOSS API holds no reachability data for some dependencies; answering them offline")
 	span := perf.Start("dependencies.offline_fallback")
 	fctx, cancel := fallbackContext(ctx)
 	localAnswer, err := local(fctx, purls)
@@ -137,6 +145,17 @@ func fillWithoutDataOffline(ctx context.Context, answer *api.ApplicationReachabi
 		}
 	} else {
 		report.answered = takeLocalAnswers(answer, localAnswer, without, report.failed)
+		for _, dep := range localAnswer.Dependencies {
+			if i, ok := blocked[fallbackKey(dep.Purl, dep.Version)]; ok && dep.InfoCode == string(pr.InfoReady) {
+				repairBlockedVerdicts(&answer.Dependencies[i], dep)
+			}
+		}
+		answer.Summary = api.ApplicationReachabilitySummary{}
+		for _, dep := range answer.Dependencies {
+			answer.Summary.Reachable += dep.Summary.Reachable
+			answer.Summary.Unreachable += dep.Summary.Unreachable
+			answer.Summary.Unknown += dep.Summary.Unknown
+		}
 	}
 	for _, dep := range answer.Dependencies {
 		if why, ok := report.failed[fallbackKey(dep.Purl, dep.Version)]; ok {
@@ -144,6 +163,78 @@ func fillWithoutDataOffline(ctx context.Context, answer *api.ApplicationReachabi
 		}
 	}
 	return report
+}
+
+func blockedVerdict(a api.ApplicationAsset) bool {
+	return a.Reachability == pr.VerdictUnknown && a.ReachabilityReason == pr.ReasonDependencyWithoutGraph
+}
+
+// The same pinned source can have different module prefixes (and therefore
+// different finding IDs) on the server and locally. Keep the full relative
+// path and distinguish operations and conditioned variants at the same site.
+type fallbackSite struct {
+	path, rule, value, match   string
+	line, endLine, col, endCol int
+}
+
+func fallbackPath(dep api.ApplicationDependencyAnswer, file api.ApplicationFinding) string {
+	module := pr.PurlToModule(dep.Purl)
+	if file.DependencyInfo != nil && file.DependencyInfo.Module != "" {
+		module = file.DependencyInfo.Module
+	}
+	suffix := "@" + dep.Version + "/"
+	path := strings.TrimPrefix(file.FilePath, module+suffix)
+	// A stored Go report may already carry a hostless module prefix
+	// underneath the one added when serving it. Go URLs normalize case.
+	if strings.HasPrefix(dep.Purl, "pkg:golang/") {
+		if host, rest, ok := strings.Cut(pr.PurlToModule(dep.Purl), "/"); ok && strings.Contains(host, ".") {
+			path = strings.TrimPrefix(path, rest+suffix)
+		}
+	}
+	return path
+}
+
+func visitFallbackSites(dep api.ApplicationDependencyAnswer, visit func(fallbackSite, *api.ApplicationAsset)) {
+	for _, file := range dep.Findings {
+		path := fallbackPath(dep, file)
+		for i := range file.CryptographicAssets {
+			a := &file.CryptographicAssets[i]
+			v := a.Asset
+			if path == "" || v.StartLine == 0 || len(v.Rules) != 1 || v.Rules[0].ID == "" {
+				continue
+			}
+			visit(fallbackSite{path, v.Rules[0].ID, v.ConditionedValue, v.Match, v.StartLine, v.EndLine, v.StartCol, v.EndCol}, a)
+		}
+	}
+}
+
+func repairBlockedVerdicts(server *api.ApplicationDependencyAnswer, local api.ApplicationDependencyAnswer) {
+	sites := map[fallbackSite]*api.ApplicationAsset{}
+	visitFallbackSites(local, func(site fallbackSite, a *api.ApplicationAsset) {
+		if _, duplicate := sites[site]; duplicate {
+			a = nil
+		}
+		sites[site] = a
+	})
+	visitFallbackSites(*server, func(site fallbackSite, a *api.ApplicationAsset) {
+		v := sites[site]
+		if !blockedVerdict(*a) || v == nil {
+			return
+		}
+		// The local stitch also reports unknown if a missing ancestor
+		// could hide a route. Never infer a negative from an absent site.
+		switch v.Reachability {
+		case pr.VerdictReachable:
+			server.Summary.Reachable++
+		case pr.VerdictUnreachable:
+			server.Summary.Unreachable++
+		default:
+			return
+		}
+		server.Summary.Unknown--
+		a.Reachability, a.ReachabilityReason = v.Reachability, ""
+		a.Analysis, a.CallChains = v.Analysis, v.CallChains
+	})
 }
 
 // takeLocalAnswers puts in answer, in place of the API's, each local answer

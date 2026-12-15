@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/scanoss/reach/cryptoreach/schema"
 	gf "github.com/scanoss/reach/graphfrag"
 
 	pr "github.com/scanoss/reach/cryptoreach"
@@ -254,5 +255,76 @@ func TestOfflineFallbackDetails(t *testing.T) {
 	}())
 	if merged["deps_answered_offline"] != 2 || len(merged["deps_answered_offline_list"].([]dependencyAnsweredOffline)) != 2 {
 		t.Fatalf("merged details = %+v", merged)
+	}
+}
+
+func TestOfflineFallbackRepairsBlockedDescendant(t *testing.T) {
+	const purl = "pkg:golang/example.org/team/lib"
+	blocked := api.ApplicationAsset{
+		Asset:        schema.CryptographicAsset{StartLine: 10, StartCol: 2, EndCol: 8, FindingID: "server", Rules: []schema.RuleInfo{{ID: "example"}}},
+		Reachability: "unknown", ReachabilityReason: "dependency_without_graph",
+	}
+	ready := func(path string, assets ...api.ApplicationAsset) api.ApplicationDependencyAnswer {
+		return api.ApplicationDependencyAnswer{Purl: purl, Version: "v1", InfoCode: "READY",
+			Findings: []api.ApplicationFinding{{FilePath: path, CryptographicAssets: assets}}}
+	}
+	known, other := blocked, blocked
+	known.Reachability, known.ReachabilityReason = "unreachable", ""
+	other.ReachabilityReason = "not_annotated"
+	proof := blocked
+	proof.Asset.FindingID = "local"
+	proof.Reachability, proof.ReachabilityReason = "reachable", ""
+	proof.CallChains, proof.Analysis = json.RawMessage(`[[]]`), json.RawMessage(`{"complete":true}`)
+	for _, tc := range []struct {
+		name   string
+		change func(*api.ApplicationDependencyAnswer)
+		want   string
+	}{
+		{"proof", func(*api.ApplicationDependencyAnswer) {}, "reachable"},
+		{"negative", func(d *api.ApplicationDependencyAnswer) {
+			a := &d.Findings[0].CryptographicAssets[0]
+			a.Reachability = "unreachable"
+			a.CallChains = nil
+		}, "unreachable"},
+		{"wrong pin", func(d *api.ApplicationDependencyAnswer) { d.Version = "v2" }, "unknown"},
+		{"different file", func(d *api.ApplicationDependencyAnswer) { d.Findings[0].FilePath = "other/lib.go" }, "unknown"},
+		{"different column", func(d *api.ApplicationDependencyAnswer) { d.Findings[0].CryptographicAssets[0].Asset.StartCol++ }, "unknown"},
+		{"different rule", func(d *api.ApplicationDependencyAnswer) {
+			d.Findings[0].CryptographicAssets[0].Asset.Rules = []schema.RuleInfo{{ID: "another"}}
+		}, "unknown"},
+		{"different parameter", func(d *api.ApplicationDependencyAnswer) {
+			d.Findings[0].CryptographicAssets[0].Asset.ConditionedValue = "variant"
+		}, "unknown"},
+		{"ambiguous", func(d *api.ApplicationDependencyAnswer) { d.Findings = append(d.Findings, d.Findings[0]) }, "unknown"},
+		{"missing graph", func(d *api.ApplicationDependencyAnswer) { d.Findings[0].CryptographicAssets[0] = blocked }, "unknown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			answer, local := apiAnswer(), localAnswer()
+			answer.Dependencies[2] = ready("example.org/team/lib@v1/team/lib@v1/sub/lib.go", blocked, known, other)
+			answer.Dependencies[2].Summary = api.ApplicationReachabilitySummary{Unknown: 2, Unreachable: 1}
+			local.Dependencies[2] = ready("example.org/Team/Lib@v1/sub/lib.go", proof)
+			local.Dependencies[2].Findings[0].DependencyInfo = &schema.DependencyInfo{Module: "example.org/Team/Lib"}
+			tc.change(&local.Dependencies[2])
+			fillWithoutDataOffline(context.Background(), answer, func(_ context.Context, purls []string) (*api.ApplicationReachability, error) {
+				if !slices.Equal(purls, []string{fallbackPurlB, purl}) {
+					t.Fatalf("mining targets %v", purls)
+				}
+				return local, nil
+			})
+			d := answer.Dependencies[2]
+			got := d.Findings[0].CryptographicAssets
+			if got[0].Reachability != tc.want || got[0].Asset.FindingID != "server" || !reflect.DeepEqual(got[1:], []api.ApplicationAsset{known, other}) {
+				t.Fatalf("merged assets %+v", got)
+			}
+			if tc.want == "unknown" && !reflect.DeepEqual(got[0], blocked) {
+				t.Fatalf("changed an unresolved finding %+v", got[0])
+			}
+			if tc.want == "unreachable" && (d.Summary.Unreachable != 2 || d.Summary.Unknown != 1 || got[0].ReachabilityReason != "" || got[0].CallChains != nil) {
+				t.Fatalf("incorrect negative verdict %+v", d)
+			}
+			if tc.want == "reachable" && (got[0].ReachabilityReason != "" || !bytes.Equal(got[0].CallChains, proof.CallChains) || !bytes.Equal(got[0].Analysis, proof.Analysis) || d.Summary.Reachable != 1 || d.Summary.Unknown != 1) {
+				t.Fatalf("missing evidence or incorrect counts %+v", d)
+			}
+		})
 	}
 }
