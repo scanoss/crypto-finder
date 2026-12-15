@@ -148,9 +148,7 @@ func TestFragmentNamesTheClassAFactoryConstructs(t *testing.T) {
 	}
 }
 
-// A Go fragment carries no constructs: only a Java `new T()` builds a T and
-// nothing else.
-func TestFragmentNamesNoConstructedClassOutsideJava(t *testing.T) {
+func TestGoFragmentDoesNotGuessAnAmbiguousFactoryReturn(t *testing.T) {
 	dir := writeJavaSources(t, map[string]string{"go.mod": "module example.com/liba\n", "liba.go": `package liba
 
 type Hasher interface{ Sum([]byte) []byte }
@@ -159,7 +157,10 @@ type standard struct{}
 
 func (standard) Sum(b []byte) []byte { return b }
 
-func Standard() Hasher { return &standard{} }
+func Standard(other Hasher, choose bool) Hasher {
+	if choose { return &standard{} }
+	return other
+}
 `})
 	graph, err := callgraph.NewBuilderForEcosystem(ecosystemGo, callgraph.NewGoParser()).
 		BuildFromDirectories([]callgraph.PackageDir{{Dir: dir}}, nil)

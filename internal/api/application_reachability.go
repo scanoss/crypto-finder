@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 
 	"github.com/rs/zerolog/log"
 	"github.com/scanoss/reach/graphfrag"
@@ -155,6 +156,25 @@ type ApplicationReachability struct {
 	ResponseBytes int `json:"-"`
 }
 
+// The application endpoint accepts fragments through 1.42. The only 1.43
+// addition is a receiver alias used by the local matcher. Preserve the
+// original graph for offline fallback and avoid copying unaffected edges.
+func applicationWireRequest(request *ApplicationReachabilityRequest) *ApplicationReachabilityRequest {
+	if request == nil || request.CallSites == nil || request.CallSites.SchemaVersion != "graph-fragment-1.43" {
+		return request
+	}
+	wire, sites := *request, *request.CallSites
+	sites.SchemaVersion = "graph-fragment-1.42"
+	if slices.ContainsFunc(sites.ExternalCalls, func(call graphfrag.GraphFragmentExternal) bool { return call.ReceiverAlias != "" }) {
+		sites.ExternalCalls = slices.Clone(sites.ExternalCalls)
+		for i := range sites.ExternalCalls {
+			sites.ExternalCalls[i].ReceiverAlias = ""
+		}
+	}
+	wire.CallSites = &sites
+	return &wire
+}
+
 // ApplicationReachability sends the project's pinned closure and call sites to
 // the API in one request and returns its verdict on every dependency finding.
 // The outcome is in InfoCode; a non-200 status is an error.
@@ -162,7 +182,7 @@ func (c *Client) ApplicationReachability(ctx context.Context, request *Applicati
 	if err := CheckBaseURL(c.baseURL, c.allowHTTP); err != nil {
 		return nil, err
 	}
-	payload, err := json.Marshal(request)
+	payload, err := json.Marshal(applicationWireRequest(request))
 	if err != nil {
 		return nil, fmt.Errorf("apiclient: encode application reachability request: %w", err)
 	}

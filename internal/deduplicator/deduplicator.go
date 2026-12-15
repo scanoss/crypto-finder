@@ -177,6 +177,9 @@ func absorbUnresolvedAssets(assets []entities.CryptographicAsset, conditioned bo
 			continue
 		}
 		j := slices.IndexFunc(assets, func(other entities.CryptographicAsset) bool {
+			if protectsMaterial(asset, &other) {
+				return false
+			}
 			return resolvesCall(other, conditioned) && sameCall(*asset, other) &&
 				(nestedIn(*asset, other) || compatiblePrimitives(*asset, other))
 		})
@@ -196,6 +199,13 @@ func absorbUnresolvedAssets(assets []entities.CryptographicAsset, conditioned bo
 		}
 	}
 	return kept
+}
+
+// An algorithm that wraps or derives a key cannot identify the key's own algorithm.
+func protectsMaterial(asset, other *entities.CryptographicAsset) bool {
+	function := other.Metadata["cryptoFunction"]
+	return asset.Metadata["assetType"] == assetTypeRelatedCryptoMaterial &&
+		other.Metadata["assetType"] == assetTypeAlgorithm && (function == "encrypt" || function == "keyderive")
 }
 
 // primitiveClass groups the CycloneDX primitives one call can resolve to: a

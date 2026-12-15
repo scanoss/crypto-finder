@@ -15,15 +15,15 @@
       "external_calls": 9
     },
     "csharp": {
-      "graph_algo_version": "graph-algo-cs-3",
-      "sha256": "4b5af9d0a22631ff12fd761e103912ebe0e4785063e674cae2611394729aa86a",
-      "functions": 6,
-      "internal_edges": 4,
+      "graph_algo_version": "graph-algo-cs-4",
+      "sha256": "5cbccced79a4aacd69921926b56f3a3768826d94e831e5aa25ee6a6452b42441",
+      "functions": 7,
+      "internal_edges": 5,
       "external_calls": 6
     },
     "go": {
-      "graph_algo_version": "graph-algo-go-22",
-      "sha256": "ae4d928c9221338d45ca57b4f866453128e68850528250a0697f6593ccdffe54",
+      "graph_algo_version": "graph-algo-go-23",
+      "sha256": "d108dcbb4f8d9d2167cc5dc08edc7547b84d605048752d4d063ef81f47d5c06a",
       "functions": 15,
       "internal_edges": 15,
       "external_calls": 16
@@ -43,22 +43,22 @@
       "external_calls": 26
     },
     "python": {
-      "graph_algo_version": "graph-algo-py-47",
-      "sha256": "fc21a4115ac0fcec86b2b5e0519ae3d6e5e786b22388513fec0f03ccba3084a9",
+      "graph_algo_version": "graph-algo-py-50",
+      "sha256": "70eaf1b8f151c09359191c20cd41046f8de642949efd49a92759b35fe124b228",
       "functions": 54,
       "internal_edges": 48,
       "external_calls": 97
     },
     "ruby": {
-      "graph_algo_version": "graph-algo-rb-10",
+      "graph_algo_version": "graph-algo-rb-11",
       "sha256": "33feda8d52126e202a928e036376ea4a1fe963a8fbe2ec0445a4afc48ad5eb85",
       "functions": 12,
       "internal_edges": 5,
       "external_calls": 21
     },
     "rust": {
-      "graph_algo_version": "graph-algo-rs-16",
-      "sha256": "4c2e0cfc8af6212a5a38da472cf49b01c19d639cf823eb64dcb647bd9d8df4a4",
+      "graph_algo_version": "graph-algo-rs-17",
+      "sha256": "8b01d0eb51b9627bd57895309fe6f2147cfca4a824ab36b3ca93a0a441bd0583",
       "functions": 12,
       "internal_edges": 4,
       "external_calls": 15

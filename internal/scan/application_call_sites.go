@@ -118,11 +118,15 @@ type receiverProducerSite struct {
 // implementation of the type the project sees.
 //
 // Only the request carries it. A fragment written by a scan does not, so no
-// stored graph changes; and only a Java request does, as only a Java graph
-// records what a function builds. It returns how many call sites it named a
-// producer on.
+// stored graph changes. Only ecosystems that record constructed types can
+// use this evidence. It returns the number of annotated call sites.
 func AddReceiverProducers(project *engine.DepScanResult, fragment *graphfrag.GraphFragmentExport) int {
-	if project == nil || project.CallGraph == nil || fragment == nil || project.Ecosystem != ecosystemJava {
+	if project == nil || project.CallGraph == nil || fragment == nil {
+		return 0
+	}
+	switch project.Ecosystem {
+	case ecosystemJava, ecosystemGo, ecosystemPython, ecosystemRust:
+	default:
 		return 0
 	}
 	producers := make(map[receiverProducerSite]string)
