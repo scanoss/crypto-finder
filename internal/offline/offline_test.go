@@ -304,3 +304,11 @@ func (m unusedMiner) Annotate(context.Context, []byte, func(context.Context) (st
 	m.t.Error("a cached dependency was annotated again")
 	return nil, nil, errors.New("not annotated")
 }
+
+func TestNuGetGraphKeyExcludesLegacyJavaGraphs(t *testing.T) {
+	// The old miner stored Java graphs under NuGet coordinates.
+	const legacy = "03ecb390d7e74dc5eb487e5a7de2f3a3eff917595cf7165f22e27c3b00507a4a"
+	if GraphKey("pkg:nuget/Example", "1", "", nil, "algo-1", "s-1") == legacy {
+		t.Fatal("NuGet can reuse a graph mined as Java")
+	}
+}

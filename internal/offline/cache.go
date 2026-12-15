@@ -179,6 +179,10 @@ func writeAtomic(path string, write func(io.Writer) error) error {
 func GraphKey(purl, version, sourcesDigest string, typeJARDigests []string, graphAlgo, schema string) string {
 	h := sha256.New()
 	utils.Lenient(fmt.Fprintf(h, "offline-graph-1\npurl=%s\nversion=%s\nsources=%s\nalgo=%s\nschema=%s\n", purl, version, sourcesDigest, graphAlgo, schema))
+	// Earlier miners stored empty Java graphs under NuGet keys.
+	if strings.HasPrefix(purl, "pkg:nuget/") {
+		utils.Lenient(io.WriteString(h, "language=csharp\n"))
+	}
 	for _, d := range typeJARDigests {
 		utils.Lenient(fmt.Fprintf(h, "type-jar=%s\n", d))
 	}
