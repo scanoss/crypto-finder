@@ -1,2 +1,0 @@
-- Resolve calls through unambiguous Go, Python and Rust factories in local dependency scans. Python scans preserve attribute aliases in memory and in graph fragment 1.43. Rust scans recognize qualified method patterns on known receiver types.
-- Reduce repeated analysis of factory members in large JavaScript and TypeScript projects.

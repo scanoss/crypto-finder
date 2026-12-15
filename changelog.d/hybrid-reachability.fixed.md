@@ -1,1 +1,0 @@
-- Online scans with `--scan-dependencies` now recover transitive reachability and call chains when local analysis fills a missing dependency graph and resolves a downstream finding the API marked as unknown.
