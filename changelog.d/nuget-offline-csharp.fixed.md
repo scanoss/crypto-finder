@@ -1,0 +1,1 @@
+- Fixed missing cryptography findings when `--scan-dependencies` analyzes NuGet packages with C# source locally. The next local scan rebuilds cached NuGet graphs automatically.

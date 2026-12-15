@@ -198,3 +198,13 @@ func TestCardsLanguageOf(t *testing.T) {
 		t.Errorf("cardsDevLanguage(Python) = %v, %v", lang, err)
 	}
 }
+
+func TestOfflineNuGetMinerUsesCSharp(t *testing.T) {
+	miner := &inProcessMiner{language: ecosystemCSharp}
+	if got := miner.cardsLanguage(); got != "csharp" {
+		t.Errorf("NuGet scanner language = %q, want csharp", got)
+	}
+	if got := miner.mineLanguageHints(); !reflect.DeepEqual(got, []string{"csharp", "c#"}) {
+		t.Errorf("NuGet rule language hints = %v, want csharp and c#", got)
+	}
+}

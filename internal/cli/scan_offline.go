@@ -605,7 +605,7 @@ type inProcessMiner struct {
 	timeout     time.Duration
 	// catalogs loads the ruleset's cards once for every dependency.
 	catalogs *cards.Catalogs
-	// language is the closure's ecosystem, java or python: the language
+	// language is the closure's ecosystem, the language
 	// every dependency is mined in.
 	language string
 }
@@ -619,8 +619,7 @@ func (m *inProcessMiner) cardsLanguage() string {
 
 // mineLanguage is the language a dependency is mined in.
 func (m *inProcessMiner) mineLanguage() string {
-	switch m.language {
-	case ecosystemPython, ecosystemGo, ecosystemNode, ecosystemRust, ecosystemRuby:
+	if _, ok := cards.ForEcosystem(m.language); ok {
 		return m.language
 	}
 	return ecosystemJava
