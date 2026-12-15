@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-15
+### Added
+- Go package `github.com/scanoss/crypto-finder/pkg/cryptokb` exposes the
+  embedded library-contract YAML knowledge base and Java language hints (`FS`,
+  `Hints`, `Install`, `Load`) for tools that build call graphs directly with
+  `github.com/scanoss/reach`.
+### Changed
+- Dependency scans now identify the factory behind a method call in Go, Python and Rust when a local variable has a single binding. A compatible engine can use that evidence to distinguish implementations.
+- Graph-fragment export now delegates structural graph construction and compact
+  JSON streaming to `github.com/scanoss/reach/fragbuild`, bringing exported
+  fragments in line with `reach` (`dead_if_uncalled` flags on uncalled
+  application functions, `address_taken` external calls, C++ base supertypes,
+  and compact JSON output).
+### Fixed
+- Online scans with `--scan-dependencies` now recover transitive reachability and call chains when local analysis fills a missing dependency graph and resolves a downstream finding the API marked as unknown.
+- Reports retain key material separately when an encryption or key derivation algorithm is detected on the same call.
+- The JavaScript call graph now follows method calls on instances created
+  through a shared namespace or stored in a field of a local factory result.
+  Rebuild stored Node.js graphs with `graph-algo-node-23` to include these calls.
+- Resolve calls through unambiguous Go, Python and Rust factories in local dependency scans. Python scans preserve attribute aliases in memory and in graph fragment 1.43. Rust scans recognize qualified method patterns on known receiver types.
+- Reduce repeated analysis of factory members in large JavaScript and TypeScript projects.
+
 ## [1.6.3] - 2026-12-11
 ### Fixed
 - npm (`graph-algo-node-22`): a package that defines its exports in a loop of
