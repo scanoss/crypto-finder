@@ -121,9 +121,7 @@ func fillWithoutDataOffline(ctx context.Context, answer *api.ApplicationReachabi
 	}
 	blocked := make(map[string]int)
 	for i, dep := range answer.Dependencies {
-		if dep.InfoCode == string(pr.InfoReady) && slices.ContainsFunc(dep.Findings, func(f api.ApplicationFinding) bool {
-			return slices.ContainsFunc(f.CryptographicAssets, blockedVerdict)
-		}) {
+		if dep.InfoCode == string(pr.InfoReady) && hasBlockedVerdict(dep.Findings) {
 			blocked[fallbackKey(dep.Purl, dep.Version)] = i
 			purls = append(purls, dep.Purl)
 		}
@@ -145,17 +143,7 @@ func fillWithoutDataOffline(ctx context.Context, answer *api.ApplicationReachabi
 		}
 	} else {
 		report.answered = takeLocalAnswers(answer, localAnswer, without, report.failed)
-		for _, dep := range localAnswer.Dependencies {
-			if i, ok := blocked[fallbackKey(dep.Purl, dep.Version)]; ok && dep.InfoCode == string(pr.InfoReady) {
-				repairBlockedVerdicts(&answer.Dependencies[i], dep)
-			}
-		}
-		answer.Summary = api.ApplicationReachabilitySummary{}
-		for _, dep := range answer.Dependencies {
-			answer.Summary.Reachable += dep.Summary.Reachable
-			answer.Summary.Unreachable += dep.Summary.Unreachable
-			answer.Summary.Unknown += dep.Summary.Unknown
-		}
+		mergeBlockedVerdicts(answer, localAnswer, blocked)
 	}
 	for _, dep := range answer.Dependencies {
 		if why, ok := report.failed[fallbackKey(dep.Purl, dep.Version)]; ok {
@@ -165,7 +153,32 @@ func fillWithoutDataOffline(ctx context.Context, answer *api.ApplicationReachabi
 	return report
 }
 
-func blockedVerdict(a api.ApplicationAsset) bool {
+func mergeBlockedVerdicts(answer, localAnswer *api.ApplicationReachability, blocked map[string]int) {
+	for _, dep := range localAnswer.Dependencies {
+		if i, ok := blocked[fallbackKey(dep.Purl, dep.Version)]; ok && dep.InfoCode == string(pr.InfoReady) {
+			repairBlockedVerdicts(&answer.Dependencies[i], dep)
+		}
+	}
+	answer.Summary = api.ApplicationReachabilitySummary{}
+	for _, dep := range answer.Dependencies {
+		answer.Summary.Reachable += dep.Summary.Reachable
+		answer.Summary.Unreachable += dep.Summary.Unreachable
+		answer.Summary.Unknown += dep.Summary.Unknown
+	}
+}
+
+func hasBlockedVerdict(files []api.ApplicationFinding) bool {
+	for _, file := range files {
+		for i := range file.CryptographicAssets {
+			if blockedVerdict(&file.CryptographicAssets[i]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func blockedVerdict(a *api.ApplicationAsset) bool {
 	return a.Reachability == pr.VerdictUnknown && a.ReachabilityReason == pr.ReasonDependencyWithoutGraph
 }
 
@@ -218,7 +231,7 @@ func repairBlockedVerdicts(server *api.ApplicationDependencyAnswer, local api.Ap
 	})
 	visitFallbackSites(*server, func(site fallbackSite, a *api.ApplicationAsset) {
 		v := sites[site]
-		if !blockedVerdict(*a) || v == nil {
+		if !blockedVerdict(a) || v == nil {
 			return
 		}
 		// The local stitch also reports unknown if a missing ancestor

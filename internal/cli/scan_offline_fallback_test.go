@@ -265,8 +265,10 @@ func TestOfflineFallbackRepairsBlockedDescendant(t *testing.T) {
 		Reachability: "unknown", ReachabilityReason: "dependency_without_graph",
 	}
 	ready := func(path string, assets ...api.ApplicationAsset) api.ApplicationDependencyAnswer {
-		return api.ApplicationDependencyAnswer{Purl: purl, Version: "v1", InfoCode: "READY",
-			Findings: []api.ApplicationFinding{{FilePath: path, CryptographicAssets: assets}}}
+		return api.ApplicationDependencyAnswer{
+			Purl: purl, Version: "v1", InfoCode: "READY",
+			Findings: []api.ApplicationFinding{{FilePath: path, CryptographicAssets: assets}},
+		}
 	}
 	known, other := blocked, blocked
 	known.Reachability, known.ReachabilityReason = "unreachable", ""

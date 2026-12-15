@@ -107,7 +107,8 @@ func TestApplicationReachability_SendsOneRequest(t *testing.T) {
 			{Purl: "pkg:maven/a/a", Version: "1.0", Direct: true, Requires: []string{"pkg:maven/b/b"}},
 			{Purl: "pkg:maven/b/b", Version: "2.0"},
 		},
-		CallSites: &graphfrag.GraphFragmentExport{SchemaVersion: "graph-fragment-1.43",
+		CallSites: &graphfrag.GraphFragmentExport{
+			SchemaVersion: graphfrag.SchemaVersion,
 			ExternalCalls: []graphfrag.GraphFragmentExternal{{CallerKey: "client.run", ReceiverAlias: "client.digest"}},
 		},
 		IncludeCallChains:   true,
@@ -117,7 +118,7 @@ func TestApplicationReachability_SendsOneRequest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ApplicationReachability: %v", err)
 	}
-	if request.CallSites.SchemaVersion != "graph-fragment-1.43" || request.CallSites.ExternalCalls[0].ReceiverAlias != "client.digest" {
+	if request.CallSites.SchemaVersion != graphfrag.SchemaVersion || request.CallSites.ExternalCalls[0].ReceiverAlias != "client.digest" {
 		t.Fatal("wire projection mutated the local graph")
 	}
 	if requests != 1 {
