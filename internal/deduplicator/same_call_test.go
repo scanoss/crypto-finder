@@ -321,3 +321,17 @@ func TestAbsorbIntoConditionedMatches_SkipsEvaluatedAnchors(t *testing.T) {
 		t.Errorf("other finding kept %d assets, want the generic absorbed", got)
 	}
 }
+
+func TestProtectedKeyAndProtectionAlgorithmRemainDistinct(t *testing.T) {
+	key := callAsset(10, 20, "material", map[string]string{
+		"assetType": "related-crypto-material", "materialType": "key",
+	})
+	for _, operation := range []string{"encrypt", "keyderive"} {
+		protection := callAsset(10, 20, "protection", map[string]string{
+			"assetType": "algorithm", "algorithmFamily": "Example", "cryptoFunction": operation,
+		})
+		if got := dedupFile(key, protection); len(got) != 2 {
+			t.Errorf("%s unexpectedly resolved the protected key: %v", operation, got)
+		}
+	}
+}
