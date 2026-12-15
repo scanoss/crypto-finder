@@ -23,3 +23,7 @@ demo/
 # Local Pi runtime state
 .atl/
 
+
+# Local Go workspace for development against an unpublished engine.
+/go.work
+/go.work.sum

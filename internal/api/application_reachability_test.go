@@ -79,21 +79,25 @@ func TestApplicationReachability_SendsOneRequest(t *testing.T) {
 			t.Errorf("x-api-key = %q", got)
 		}
 		var fields struct {
-			SchemaVersion       string                  `json:"schema_version"`
-			Dependencies        []ApplicationDependency `json:"dependencies"`
-			CallSites           map[string]any          `json:"call_sites"`
-			IncludeCallChains   bool                    `json:"include_call_chains"`
-			MaxChainsPerFinding int                     `json:"max_chains_per_finding"`
+			SchemaVersion       string                        `json:"schema_version"`
+			Dependencies        []ApplicationDependency       `json:"dependencies"`
+			CallSites           graphfrag.GraphFragmentExport `json:"call_sites"`
+			IncludeCallChains   bool                          `json:"include_call_chains"`
+			MaxChainsPerFinding int                           `json:"max_chains_per_finding"`
 		}
 		if err := json.Unmarshal(body, &fields); err != nil {
 			t.Fatalf("request body is not JSON: %v", err)
+		}
+		sites := fields.CallSites
+		if len(sites.ExternalCalls) != 1 || sites.ExternalCalls[0].CallerKey != "client.run" || sites.ExternalCalls[0].ReceiverAlias != "" {
+			t.Errorf("unexpected external calls: %+v", sites.ExternalCalls)
 		}
 		if fields.SchemaVersion != "1" || len(fields.Dependencies) != 2 || !fields.Dependencies[0].Direct ||
 			fields.Dependencies[0].Requires[0] != "pkg:maven/b/b" {
 			t.Errorf("request = %+v", fields)
 		}
-		if fields.CallSites["schema_version"] != graphfrag.SchemaVersion || !fields.IncludeCallChains || fields.MaxChainsPerFinding != 1 {
-			t.Errorf("call sites %v, chains %v/%d", fields.CallSites["schema_version"], fields.IncludeCallChains, fields.MaxChainsPerFinding)
+		if fields.CallSites.SchemaVersion != "graph-fragment-1.42" || !fields.IncludeCallChains || fields.MaxChainsPerFinding != 1 {
+			t.Errorf("call sites %v, chains %v/%d", fields.CallSites.SchemaVersion, fields.IncludeCallChains, fields.MaxChainsPerFinding)
 		}
 	})
 
@@ -103,13 +107,18 @@ func TestApplicationReachability_SendsOneRequest(t *testing.T) {
 			{Purl: "pkg:maven/a/a", Version: "1.0", Direct: true, Requires: []string{"pkg:maven/b/b"}},
 			{Purl: "pkg:maven/b/b", Version: "2.0"},
 		},
-		CallSites:           &graphfrag.GraphFragmentExport{SchemaVersion: graphfrag.SchemaVersion},
+		CallSites: &graphfrag.GraphFragmentExport{SchemaVersion: "graph-fragment-1.43",
+			ExternalCalls: []graphfrag.GraphFragmentExternal{{CallerKey: "client.run", ReceiverAlias: "client.digest"}},
+		},
 		IncludeCallChains:   true,
 		MaxChainsPerFinding: 1,
 	}
 	answer, err := client.ApplicationReachability(context.Background(), request)
 	if err != nil {
 		t.Fatalf("ApplicationReachability: %v", err)
+	}
+	if request.CallSites.SchemaVersion != "graph-fragment-1.43" || request.CallSites.ExternalCalls[0].ReceiverAlias != "client.digest" {
+		t.Fatal("wire projection mutated the local graph")
 	}
 	if requests != 1 {
 		t.Errorf("requests = %d, want 1", requests)

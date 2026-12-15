@@ -75,7 +75,8 @@ func toMatcherFragment(fragment *graphfrag.GraphFragmentExport) *cardmatch.Fragm
 		out.ExternalCalls[i] = cardmatch.ExternalJSON{
 			CallerKey: call.CallerKey, TargetKey: call.TargetKey, Raw: call.Raw,
 			Line: optional(call.Line), Resolution: call.Resolution, MethodName: call.MethodName, Arity: call.Arity,
-			ReceiverVar: call.ReceiverVar, AssignedVar: call.AssignedVar, ChainID: call.ChainID,
+			ReceiverAlias: call.ReceiverAlias,
+			ReceiverVar:   call.ReceiverVar, AssignedVar: call.AssignedVar, ChainID: call.ChainID,
 			StartCol: optional(call.StartCol), EndCol: optional(call.EndCol), EndLine: call.EndLine,
 			EntryCall:        toMatcherCallSite(call.EntryCall),
 			CandidateModules: call.CandidateModules,

@@ -21,7 +21,7 @@ func TestToMatcherFragment_ExternalCallsAsWritten(t *testing.T) {
 	export := &graphfrag.GraphFragmentExport{ExternalCalls: []graphfrag.GraphFragmentExternal{{
 		CallerKey: "example.com/app.f", TargetKey: "example.com/lib.(Curve).GenerateKey", Raw: "lib.X().GenerateKey",
 		Line: line, Resolution: "name_only", MethodName: "GenerateKey", Arity: 1, StartCol: start, EndCol: end,
-		DeclaredType: "example.com/lib.Curve",
+		DeclaredType: "example.com/lib.Curve", ReceiverAlias: "client.digest",
 	}}}
 	data, err := json.Marshal(export)
 	if err != nil {
