@@ -1,0 +1,1 @@
+- Dependency scans now identify the factory behind a method call in Go, Python and Rust when a local variable has a single binding. A compatible engine can use that evidence to distinguish implementations.

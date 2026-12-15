@@ -251,9 +251,7 @@ public final class Main {
 	}
 }
 
-// The API reads what a factory builds only in a Java dependency's graph, so
-// a request of another ecosystem stays as it was.
-func TestApplicationRequestNamesNoFactoryOutsideJava(t *testing.T) {
+func TestApplicationRequestNamesGoFactory(t *testing.T) {
 	got := requestReceiverProducers(t, "go", callgraph.NewGoParser(), "main.go", `package main
 
 import "example.com/liba"
@@ -263,12 +261,7 @@ func main() {
 	h.Sum(nil)
 }
 `)
-	for method, producer := range got {
-		if producer != "" {
-			t.Errorf("%s: receiver producer %q, want none", method, producer)
-		}
-	}
-	if len(got) == 0 {
-		t.Error("the request holds no call site")
+	if got["Sum"] != "example.com/liba.Standard" {
+		t.Errorf("missing factory on method call: %v", got)
 	}
 }
