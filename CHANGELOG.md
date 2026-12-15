@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Hints`, `Install`, `Load`) for tools that build call graphs directly with
   `github.com/scanoss/reach`.
 ### Changed
+- Crypto Finder now uses Reach v0.81.0 (previously v0.75.1). Rebuild stored
+  graphs for Go (`graph-algo-go-23`), Python (`graph-algo-py-50`), Rust
+  (`graph-algo-rs-17`), JavaScript and TypeScript (`graph-algo-node-23`),
+  Ruby (`graph-algo-rb-11`) and C# (`graph-algo-cs-4`).
+- Graph-fragment exports move from `graph-fragment-1.42` to `graph-fragment-1.43`.
+  The CLI still sends `graph-fragment-1.42` to the application reachability endpoint.
 - Dependency scans now identify the factory behind a method call in Go, Python and Rust when a local variable has a single binding. A compatible engine can use that evidence to distinguish implementations.
 - Graph-fragment export now delegates structural graph construction and compact
   JSON streaming to `github.com/scanoss/reach/fragbuild`, bringing exported
