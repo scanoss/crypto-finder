@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-16
+### Fixed
+- C# reachability now follows calls that omit trailing optional arguments when a single declaration matches and preserves the declaring type across conditional method signatures that share a body. Rebuild stored C# graphs for `graph-algo-cs-5`.
+
 ## [1.7.1] - 2026-12-16
 ### Fixed
 - Fixed missing cryptography findings when `--scan-dependencies` analyzes NuGet packages with C# source locally. The next local scan rebuilds cached NuGet graphs automatically.
