@@ -1,0 +1,1 @@
+- C# reachability now follows calls that omit trailing optional arguments when a single declaration matches and preserves the declaring type across conditional method signatures that share a body. Rebuild stored C# graphs for `graph-algo-cs-5`.
