@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-16
+### Fixed
+- Fixed missing cryptography findings when `--scan-dependencies` analyzes NuGet packages with C# source locally. The next local scan rebuilds cached NuGet graphs automatically.
+
 ## [1.7.0] - 2026-12-15
 ### Added
 - Go package `github.com/scanoss/crypto-finder/pkg/cryptokb` exposes the
