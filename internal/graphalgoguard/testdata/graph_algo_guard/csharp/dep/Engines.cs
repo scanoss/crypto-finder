@@ -12,7 +12,7 @@ public sealed class Sm4Engine
         ExpandKey(forEncryption);
     }
 
-    private void ExpandKey(bool forEncryption)
+    private void ExpandKey(bool forEncryption, int rounds = 1)
     {
         using var sha = SHA256.Create();
         key = sha.ComputeHash(key);

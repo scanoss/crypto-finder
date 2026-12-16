@@ -15,8 +15,8 @@
       "external_calls": 9
     },
     "csharp": {
-      "graph_algo_version": "graph-algo-cs-4",
-      "sha256": "5cbccced79a4aacd69921926b56f3a3768826d94e831e5aa25ee6a6452b42441",
+      "graph_algo_version": "graph-algo-cs-5",
+      "sha256": "766ebd07e449d8fe9ce59d1659f3158d879a29f216f2709af15bfc5f0dfa86e8",
       "functions": 7,
       "internal_edges": 5,
       "external_calls": 6
