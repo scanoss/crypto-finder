@@ -101,7 +101,7 @@ func TestScanRefusesOverridesWithSeveralDirectories(t *testing.T) {
 	writeCipherCards(t, a, "java.test.cipher-a", "from a")
 	writeCipherCards(t, b, "java.test.cipher-b", "from b")
 	for name, opts := range map[string]Options{"index": {IndexPath: "index.json"}, "cards": {CardsDir: a}} {
-		if _, err := scanRoots(t, opts, a, b); err == nil || !strings.Contains(err.Error(), "one ruleset directory") {
+		if _, err := scanRoots(t, opts, a, b); err == nil || !strings.Contains(err.Error(), "--cards-index and --cards-dir take one ruleset directory") {
 			t.Errorf("%s: err = %v, want the override refused", name, err)
 		}
 	}
