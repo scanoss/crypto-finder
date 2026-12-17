@@ -59,3 +59,35 @@ func TestConvertCommand_InputFailuresAreTyped(t *testing.T) {
 		})
 	}
 }
+
+func TestConvertCommandWritesTheRequestedCycloneDXVersion(t *testing.T) {
+	dir := t.TempDir()
+	t.Cleanup(func() { convertOutput, convertFormat = "", formatCycloneDX })
+
+	for format, want := range map[string]string{formatCycloneDX: "1.7", formatCycloneDX16: "1.6"} {
+		convertFormat = format
+		convertOutput = filepath.Join(dir, format+".json")
+		if err := runConvert(convertCmd, []string{filepath.Join("..", "converter", "testdata", "all_asset_types.json")}); err != nil {
+			t.Fatalf("convert --format %s: %v", format, err)
+		}
+		data, err := os.ReadFile(convertOutput)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var bom struct {
+			SpecVersion string `json:"specVersion"`
+		}
+		if err := json.Unmarshal(data, &bom); err != nil || bom.SpecVersion != want {
+			t.Errorf("convert --format %s: specVersion %q (%v), want %s", format, bom.SpecVersion, err, want)
+		}
+	}
+
+	convertFormat = "json"
+	err := runConvert(convertCmd, []string{filepath.Join("..", "converter", "testdata", "all_asset_types.json")})
+	var out bytes.Buffer
+	renderJSONError(&out, err)
+	var payload failure.Payload
+	if jsonErr := json.Unmarshal(out.Bytes(), &payload); jsonErr != nil || payload.Code != failure.CodeInvalidArguments {
+		t.Errorf("convert --format json: %s, want %s", out.String(), failure.CodeInvalidArguments)
+	}
+}
