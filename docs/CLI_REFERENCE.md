@@ -29,7 +29,7 @@ findings report to stdout or `--output`.
 | Flag | Default | Effect |
 |---|---|---|
 | `-o`, `--output <file>` | stdout | Findings report path |
-| `-f`, `--format <fmt>` | `json` | `json` (interim report) or `cyclonedx` (CBOM) |
+| `-f`, `--format <fmt>` | `json` | `json` (interim report), `cyclonedx` (CycloneDX 1.7 CBOM) or `cyclonedx16` (CycloneDX 1.6 CBOM, for tools that do not read 1.7 yet; algorithm family, the `key-wrap` primitive and the `dtls` protocol type, which 1.6 lacks, are left out) |
 | `--fail-on-findings` | off | Exit non-zero when anything is found (`findings_detected`) |
 | `--no-dedup` | off | Keep every match instead of one per line |
 | `--progress` | off | Write lifecycle events as JSONL to stderr; findings stay on stdout or `--output`. Cannot be combined with `--error-format text` |
@@ -151,9 +151,10 @@ crypto-finder convert findings.json --output cbom.json
 crypto-finder scan /path/to/code | crypto-finder convert > cbom.json
 ```
 
-Converts a findings report to a CycloneDX 1.7 CBOM. Only assets with complete
-metadata are included, and the output is validated against the CycloneDX 1.7
-schema. Takes `-o`, `--output`.
+Converts a findings report to a CycloneDX 1.7 CBOM, or 1.6 with
+`--format cyclonedx16`. Only assets with complete metadata are included, and the
+output is validated against the official schema of the version written. Takes
+`-o`, `--output` and `-f`, `--format` (`cyclonedx` or `cyclonedx16`).
 
 ## `cbom`
 
