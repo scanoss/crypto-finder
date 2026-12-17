@@ -55,7 +55,7 @@ Skip patterns can also live in the target's `scanoss.json`
 | `--ruleset-version <ver>` | `latest` | Ruleset release, such as `v1.39.0`. Pin it to rerun a scan with identical rules |
 | `--no-remote-rules` | off | Do not fetch a remote ruleset; needs `--rules` or `--rules-dir` |
 | `-r`, `--rules <file>` | — | Local rule file, repeatable |
-| `--rules-dir <dir>` | — | Local rule directory, repeatable: the scan detects with every one, and a rule found in several is reported once. Added to the remote ruleset unless `--no-remote-rules` |
+| `--rules-dir <dir>` | — | Local rule directory, repeatable: the scan detects with every one, and a rule found in several is reported once. Detection then uses these directories only, not the remote ruleset's cards; add `--no-remote-rules` to skip fetching it |
 | `--cards-dir <dir>` | — | Cards directory to detect with, instead of the ruleset's `cards/`. Takes one ruleset directory |
 | `--cards-index <file>` | — | Precompiled card index to detect with. Takes one ruleset directory |
 | `--no-cache` | off | Download the remote ruleset again, ignoring the cache |
