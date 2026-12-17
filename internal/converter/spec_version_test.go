@@ -19,6 +19,7 @@ package converter
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -83,8 +84,12 @@ func TestEncodeJSONVersionWritesValidCycloneDX16(t *testing.T) {
 		Schema      string `json:"$schema"`
 		SpecVersion string `json:"specVersion"`
 		Components  []struct {
-			Type             string `json:"type"`
-			Name             string `json:"name"`
+			Type       string `json:"type"`
+			Name       string `json:"name"`
+			Properties []struct {
+				Name  string `json:"name"`
+				Value string `json:"value"`
+			} `json:"properties"`
 			CryptoProperties struct {
 				OID                 string         `json:"oid"`
 				AlgorithmProperties map[string]any `json:"algorithmProperties"`
@@ -103,6 +108,22 @@ func TestEncodeJSONVersionWritesValidCycloneDX16(t *testing.T) {
 			t.Errorf("%s has type %q, want cryptographic-asset", c.Name, c.Type)
 		}
 	}
+	properties := func(i int) map[string]string {
+		named := map[string]string{}
+		for _, p := range got.Components[i].Properties {
+			named[p.Name] = p.Value
+		}
+		return named
+	}
+	for i, want := range []map[string]string{
+		{"scanoss:algorithmFamily": "AES"},
+		{"scanoss:algorithmFamily": "AES", "scanoss:algorithmPrimitive": "key-wrap"},
+		{"scanoss:protocolType": "dtls"},
+	} {
+		if named := properties(i); fmt.Sprint(named) != fmt.Sprint(want) {
+			t.Errorf("%s properties = %v, want %v", got.Components[i].Name, named, want)
+		}
+	}
 	aes, kw, dtls := got.Components[0].CryptoProperties, got.Components[1].CryptoProperties, got.Components[2].CryptoProperties
 	if _, ok := aes.AlgorithmProperties["algorithmFamily"]; ok {
 		t.Error("algorithmFamily kept; 1.6 has no such field")
@@ -115,14 +136,14 @@ func TestEncodeJSONVersionWritesValidCycloneDX16(t *testing.T) {
 	if aes.OID != "2.16.840.1.101.3.4.1.46" {
 		t.Errorf("AES oid = %q", aes.OID)
 	}
-	if _, ok := kw.AlgorithmProperties["primitive"]; ok {
-		t.Error("primitive key-wrap kept; 1.6 has no such value")
+	if kw.AlgorithmProperties["primitive"] != "other" {
+		t.Errorf("AES-KW primitive = %v, want other", kw.AlgorithmProperties["primitive"])
 	}
 	if _, ok := dtls.ProtocolProperties["type"]; ok || dtls.ProtocolProperties["version"] != "1.2" {
 		t.Errorf("DTLS protocolProperties = %v, want version only", dtls.ProtocolProperties)
 	}
 
-	if bom.SpecVersion != cdx.SpecVersion1_7 || (*bom.Components)[0].CryptoProperties.AlgorithmProperties.AlgorithmFamily != "AES" {
+	if bom.SpecVersion != cdx.SpecVersion1_7 || (*bom.Components)[0].CryptoProperties.AlgorithmProperties.AlgorithmFamily != "AES" || (*bom.Components)[0].Properties != nil {
 		t.Error("the BOM passed in was changed")
 	}
 	for _, want := range []string{`"algorithm_family":2`, `"algorithm_primitive":1`, `"protocol_type":1`} {
@@ -182,15 +203,15 @@ func TestEncodeJSONVersionRestoresNestedCryptoAssetTypes(t *testing.T) {
 	}
 }
 
-func TestRestoreComponentTypesRefusesAChangedComponentList(t *testing.T) {
+func TestRestoreComponentsRefusesAChangedComponentList(t *testing.T) {
 	before := []cdx.Component{
 		{Type: cdx.ComponentTypeCryptographicAsset, Name: "AES"},
 		{Type: cdx.ComponentTypeCryptographicAsset, Name: "RSA"},
 	}
 	after := []cdx.Component{{Type: cdx.ComponentTypeApplication, Name: "RSA"}}
-	err := restoreComponentTypes(&before, &after)
+	err := restoreComponents(&before, &after, &keptFields{})
 	if err == nil || !strings.Contains(err.Error(), "cannot restore cryptographic-asset types") {
-		t.Fatalf("restoreComponentTypes = %v, want the changed-list error", err)
+		t.Fatalf("restoreComponents = %v, want the changed-list error", err)
 	}
 	if after[0].Type != cdx.ComponentTypeApplication {
 		t.Error("types were restored on a list that no longer pairs by position")

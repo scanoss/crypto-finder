@@ -26,8 +26,9 @@ import (
 
 // EncodeJSONVersion encodes a BOM built by Convert in an earlier CycloneDX
 // version, validated against that version's official schema. cyclonedx-go
-// does the downgrade; fields the version lacks are dropped and counted in a
-// warning.
+// does the downgrade; crypto values the version has no field for go to
+// scanoss properties, as 1.7 does for values its schema lacks, and are
+// counted in a warning.
 func EncodeJSONVersion(bom *cdx.BOM, version cdx.SpecVersion, indent string) ([]byte, error) {
 	if bom == nil {
 		return nil, fmt.Errorf("BOM cannot be nil")
@@ -40,7 +41,8 @@ func EncodeJSONVersion(bom *cdx.BOM, version cdx.SpecVersion, indent string) ([]
 	if err := cdx.NewBOMDecoder(&buf, cdx.BOMFileFormatJSON).Decode(&downgraded); err != nil {
 		return nil, fmt.Errorf("decode CycloneDX %s: %w", version, err)
 	}
-	if err := restoreComponentTypes(bom.Components, downgraded.Components); err != nil {
+	var kept keptFields
+	if err := restoreComponents(bom.Components, downgraded.Components, &kept); err != nil {
 		return nil, err
 	}
 
@@ -54,17 +56,18 @@ func EncodeJSONVersion(bom *cdx.BOM, version cdx.SpecVersion, indent string) ([]
 	if err := NewValidator().ValidateJSONVersion(data, version); err != nil {
 		return nil, err
 	}
-	warnDroppedFields(bom, &downgraded, version)
+	kept.warn(version)
 	return data, nil
 }
 
-// restoreComponentTypes puts cryptographic-asset back on the components the
-// downgrade turned into application: 1.6 defines the type, but cyclonedx-go
-// v0.12.0 rewrites it (CycloneDX/cyclonedx-go#298).
-// TODO: remove once a cyclonedx-go release keeps the type on 1.6.
-func restoreComponentTypes(before, after *[]cdx.Component) error {
+// restoreComponents pairs each component with its downgraded copy, puts
+// cryptographic-asset back on it and keeps the crypto values the downgrade
+// dropped. The type is lost because cyclonedx-go v0.12.0 rewrites it to
+// application on 1.6, which defines it (CycloneDX/cyclonedx-go#298).
+// TODO: drop the type restore once a cyclonedx-go release keeps the type on 1.6.
+func restoreComponents(before, after *[]cdx.Component, kept *keptFields) error {
 	b, a := componentList(before), componentList(after)
-	// Types are matched by position; a list the downgrade changed would pair the wrong components.
+	// Components are matched by position; a list the downgrade changed would pair the wrong ones.
 	if len(b) != len(a) {
 		return fmt.Errorf("CycloneDX downgrade changed the component list (%d components, %d after); cannot restore cryptographic-asset types", len(b), len(a))
 	}
@@ -72,7 +75,8 @@ func restoreComponentTypes(before, after *[]cdx.Component) error {
 		if b[i].Type == cdx.ComponentTypeCryptographicAsset {
 			a[i].Type = cdx.ComponentTypeCryptographicAsset
 		}
-		if err := restoreComponentTypes(b[i].Components, a[i].Components); err != nil {
+		kept.keep(&b[i], &a[i])
+		if err := restoreComponents(b[i].Components, a[i].Components, kept); err != nil {
 			return err
 		}
 	}
@@ -86,47 +90,42 @@ func componentList(components *[]cdx.Component) []cdx.Component {
 	return *components
 }
 
-// droppedFields counts the crypto fields set before the downgrade and empty
-// after it.
-type droppedFields struct{ family, primitive, protocolType int }
+// keptFields counts the crypto values the downgrade dropped and that were
+// written to scanoss properties instead.
+type keptFields struct{ family, primitive, protocolType int }
 
-func (d *droppedFields) add(before, after *cdx.CryptoProperties) {
-	if before == nil || after == nil {
+// keep writes each crypto value before has and after lost to the scanoss
+// property 1.7 uses for a value its schema lacks.
+func (k *keptFields) keep(before, after *cdx.Component) {
+	b, a := before.CryptoProperties, after.CryptoProperties
+	if b == nil || a == nil {
 		return
 	}
-	if b, a := before.AlgorithmProperties, after.AlgorithmProperties; b != nil && a != nil {
-		d.family += lost(b.AlgorithmFamily, a.AlgorithmFamily)
-		d.primitive += lost(string(b.Primitive), string(a.Primitive))
+	if bp, ap := b.AlgorithmProperties, a.AlgorithmProperties; bp != nil && ap != nil {
+		if bp.AlgorithmFamily != "" && ap.AlgorithmFamily == "" {
+			addCustomProperty(after, scanossAlgorithmFamilyPropertyName, bp.AlgorithmFamily)
+			k.family++
+		}
+		if bp.Primitive != "" && ap.Primitive == "" {
+			ap.Primitive = cdx.CryptoPrimitiveOther
+			addCustomProperty(after, primitiveField.property, string(bp.Primitive))
+			k.primitive++
+		}
 	}
-	if b, a := before.ProtocolProperties, after.ProtocolProperties; b != nil && a != nil {
-		d.protocolType += lost(string(b.Type), string(a.Type))
+	if bp, ap := b.ProtocolProperties, a.ProtocolProperties; bp != nil && ap != nil && bp.Type != "" && ap.Type == "" {
+		addCustomProperty(after, scanossProtocolTypePropertyName, string(bp.Type))
+		k.protocolType++
 	}
 }
 
-func lost(before, after string) int {
-	if before != "" && after == "" {
-		return 1
-	}
-	return 0
-}
-
-// warnDroppedFields compares the crypto fields of each component before and
-// after the downgrade; components keep their order.
-func warnDroppedFields(before, after *cdx.BOM, version cdx.SpecVersion) {
-	if before.Components == nil || after.Components == nil || len(*before.Components) != len(*after.Components) {
-		return
-	}
-	var d droppedFields
-	for i := range *before.Components {
-		d.add((*before.Components)[i].CryptoProperties, (*after.Components)[i].CryptoProperties)
-	}
-	if d.family+d.primitive+d.protocolType == 0 {
+func (k keptFields) warn(version cdx.SpecVersion) {
+	if k.family+k.primitive+k.protocolType == 0 {
 		return
 	}
 	log.Warn().
 		Str("spec_version", version.String()).
-		Int("algorithm_family", d.family).
-		Int("algorithm_primitive", d.primitive).
-		Int("protocol_type", d.protocolType).
-		Msg("CycloneDX " + version.String() + " has no field or value for some data in this CBOM; those fields were left out")
+		Int("algorithm_family", k.family).
+		Int("algorithm_primitive", k.primitive).
+		Int("protocol_type", k.protocolType).
+		Msg("CycloneDX " + version.String() + " has no field or value for some data in this CBOM; those values were written to scanoss properties")
 }
