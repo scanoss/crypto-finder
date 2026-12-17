@@ -102,6 +102,11 @@ def mac(key, data):
 		t.Errorf("the same --rules-dir twice: rule ids = %v, want %v", twice, once)
 	}
 
+	// A missing --rules-dir is named once in the error.
+	if _, stderr, err := scan("--rules-dir", a, "--rules-dir", filepath.Join(dir, "missing")); err == nil || strings.Count(stderr, "does not exist") != 1 {
+		t.Errorf("missing --rules-dir: err = %v, want the error once\n%s", err, stderr)
+	}
+
 	// --rules keeps naming one ruleset: two rule files still fail.
 	ruleFile := func(name string) string {
 		path := filepath.Join(dir, name+".yaml")

@@ -876,7 +876,8 @@ func runScan(cmd *cobra.Command, args []string) (runErr error) {
 		ExportCallgraph:  scanExportCallgraph,
 	})
 	if err != nil {
-		return failure.WrapUnknown(err, failure.CodeInvalidArguments, failure.StageInput, err.Error())
+		// No message of its own: the cause is the whole message, printed once.
+		return failure.WrapUnknown(err, failure.CodeInvalidArguments, failure.StageInput, "")
 	}
 	scanLanguages = normalizedLanguages
 	if scanOffline && !scanDependencies {
