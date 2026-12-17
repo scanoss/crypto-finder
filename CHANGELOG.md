@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - `scan` and `annotate` accept `--rules-dir` more than once again and detect with every
   directory; a rule found in several is reported once. (#993)
+- `scan` prints an invalid-argument error once; it used to repeat its own text.
 
 ## [1.7.2] - 2026-12-16
 ### Fixed
