@@ -107,8 +107,8 @@ func TestCBOMCommandWritesCycloneDX16(t *testing.T) {
 	if bom.SpecVersion != "1.6" || len(bom.Dependencies) != 1 || bom.Dependencies[0].Ref != "pkg:npm/node-forge@1.3.1" {
 		t.Errorf("CBOM %s", data)
 	}
-	if strings.Contains(string(data), "algorithmFamily") {
-		t.Errorf("1.6 CBOM keeps algorithmFamily: %s", data)
+	if strings.Contains(string(data), `"algorithmFamily":`) || !strings.Contains(string(data), `"scanoss:algorithmFamily"`) {
+		t.Errorf("1.6 CBOM should carry the family as a scanoss property, not algorithmFamily: %s", data)
 	}
 	var types struct {
 		Components []struct {

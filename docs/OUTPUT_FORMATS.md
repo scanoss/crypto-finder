@@ -750,15 +750,16 @@ CycloneDX Cryptography Bill of Materials format for standardized reporting.
 
 `--format cyclonedx16` is for tools that do not read 1.7 yet. The CBOM is built
 as for 1.7 and then converted to 1.6, which has no place for three things a 1.7
-CBOM can carry:
+CBOM can carry. They go to `scanoss:` properties, as 1.7 does for values its own
+schema lacks:
 
-| Left out in 1.6 | 1.7 field |
+| 1.7 field | In 1.6 |
 |---|---|
-| The algorithm family, such as `AES` | `algorithmProperties.algorithmFamily` |
-| The `key-wrap` primitive | `algorithmProperties.primitive` |
-| The `dtls` protocol type | `protocolProperties.type` |
+| `algorithmProperties.algorithmFamily`, such as `AES` | `scanoss:algorithmFamily` property |
+| `algorithmProperties.primitive` `key-wrap` | `primitive` `other` and a `scanoss:algorithmPrimitive` property |
+| `protocolProperties.type` 1.6 lacks, such as `dtls` or `quic` | no `type`, and a `scanoss:protocolType` property |
 
-A warning on stderr counts the fields left out. Everything else (names,
+A warning on stderr counts the values moved. Everything else (names,
 parameters, modes, padding, OIDs, evidence, dependencies) is the same in both
 versions.
 

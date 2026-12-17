@@ -65,7 +65,7 @@ CF="$WORK/crypto-finder"
 OUT="$WORK/out"
 mkdir -p "$OUT"
 
-# 1.6 may drop fields, never components or their crypto properties.
+# 1.6 may move values to scanoss properties, never drop components or their crypto properties.
 counts='[(.components | length), ([.components[]? | select(.cryptoProperties)] | length)]'
 for report in internal/converter/testdata/*.json; do
   name=$(basename "$report")

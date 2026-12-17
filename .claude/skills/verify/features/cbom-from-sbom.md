@@ -34,7 +34,7 @@ Preconditions:
 - **Summary.** stderr reads `crypto 1, no crypto 1, not mined 1, unsupported 1, failed 0`.
 - **SPDX on stdin.** `cbom -` with an SPDX tag-value document for node-forge exits 0, and stdout's CBOM depends on `pkg:npm/node-forge@1.3.1`.
 - **Not an SBOM.** `cbom not-sbom.json` (`{"name":"package.json"}`) exits 1 with `code: invalid_arguments`, and the stub log gains no request.
-- **CycloneDX 1.6.** The same SBOM with `--format cyclonedx16` exits 0. `cbom-16.json` has `specVersion` `1.6` and the 1.6 `$schema`, the same `dependencies[].ref`, no `algorithmFamily` anywhere, and the AES asset keeps the type `cryptographic-asset`.
+- **CycloneDX 1.6.** The same SBOM with `--format cyclonedx16` exits 0. `cbom-16.json` has `specVersion` `1.6` and the 1.6 `$schema`, the same `dependencies[].ref`, no `algorithmFamily` field anywhere, the AES family in a `scanoss:algorithmFamily` property, and the AES asset keeps the type `cryptographic-asset`.
 - **Teardown.** The drive's EXIT trap kills the stub by the pid recorded in `sandbox/cbom-from-sbom/stub.pid`. `cleanup.sh` stops a stranded one by that pid.
 
 ## Gotchas

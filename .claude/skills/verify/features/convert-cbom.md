@@ -7,7 +7,7 @@
 - `convert-file` converts `findings.json` to `--output cbom.json`.
 - `convert-stdin` converts from stdin (`convert < findings.json`) to stdout.
 - `scan-cyclonedx` writes a CBOM directly with `scan --format cyclonedx`.
-- `cyclonedx16` writes CycloneDX 1.6 with `--format cyclonedx16` on `scan`, `convert` or `cbom`, leaving out the algorithm family, the `key-wrap` primitive and the `dtls` protocol type, with a warning counting them.
+- `cyclonedx16` writes CycloneDX 1.6 with `--format cyclonedx16` on `scan`, `convert` or `cbom`, writing the algorithm family, the `key-wrap` primitive and protocol types such as `dtls` to `scanoss:` properties, with a warning counting them.
 - `convert-invalid` makes input that is not a report exit 1 with a JSON error, and writes no CBOM.
 
 ## How to get to it (user POV)
