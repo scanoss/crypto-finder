@@ -146,3 +146,53 @@ func TestValidateJSONVersionUsesThatVersionsSchema(t *testing.T) {
 		t.Fatalf("1.7-only fields passed the 1.6 schema: %v", err)
 	}
 }
+
+func TestEncodeJSONVersionRestoresNestedCryptoAssetTypes(t *testing.T) {
+	nested := []cdx.Component{{
+		Type: cdx.ComponentTypeCryptographicAsset, BOMRef: "crypto/algorithm/aes@nested", Name: "AES",
+		CryptoProperties: &cdx.CryptoProperties{
+			AssetType:           cdx.CryptoAssetTypeAlgorithm,
+			AlgorithmProperties: &cdx.CryptoAlgorithmProperties{Primitive: cdx.CryptoPrimitiveBlockCipher},
+		},
+	}}
+	library := []cdx.Component{{Type: cdx.ComponentTypeLibrary, BOMRef: "pkg:npm/lib@1.0.0", Name: "lib", Components: &nested}}
+	bom := &cdx.BOM{
+		BOMFormat: "CycloneDX", SpecVersion: cdx.SpecVersion1_7, Version: 1,
+		SerialNumber: "urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79",
+		Components:   &library,
+	}
+	data, err := EncodeJSONVersion(bom, cdx.SpecVersion1_6, "")
+	if err != nil {
+		t.Fatalf("EncodeJSONVersion: %v", err)
+	}
+	var got struct {
+		Components []struct {
+			Type       string `json:"type"`
+			Components []struct {
+				Type string `json:"type"`
+			} `json:"components"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Components) != 1 || got.Components[0].Type != "library" ||
+		len(got.Components[0].Components) != 1 || got.Components[0].Components[0].Type != "cryptographic-asset" {
+		t.Errorf("1.6 components %+v, want a library holding a cryptographic-asset", got.Components)
+	}
+}
+
+func TestRestoreComponentTypesRefusesAChangedComponentList(t *testing.T) {
+	before := []cdx.Component{
+		{Type: cdx.ComponentTypeCryptographicAsset, Name: "AES"},
+		{Type: cdx.ComponentTypeCryptographicAsset, Name: "RSA"},
+	}
+	after := []cdx.Component{{Type: cdx.ComponentTypeApplication, Name: "RSA"}}
+	err := restoreComponentTypes(&before, &after)
+	if err == nil || !strings.Contains(err.Error(), "cannot restore cryptographic-asset types") {
+		t.Fatalf("restoreComponentTypes = %v, want the changed-list error", err)
+	}
+	if after[0].Type != cdx.ComponentTypeApplication {
+		t.Error("types were restored on a list that no longer pairs by position")
+	}
+}

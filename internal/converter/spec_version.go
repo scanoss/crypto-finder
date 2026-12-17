@@ -40,7 +40,9 @@ func EncodeJSONVersion(bom *cdx.BOM, version cdx.SpecVersion, indent string) ([]
 	if err := cdx.NewBOMDecoder(&buf, cdx.BOMFileFormatJSON).Decode(&downgraded); err != nil {
 		return nil, fmt.Errorf("decode CycloneDX %s: %w", version, err)
 	}
-	restoreComponentTypes(bom.Components, downgraded.Components)
+	if err := restoreComponentTypes(bom.Components, downgraded.Components); err != nil {
+		return nil, err
+	}
 
 	buf.Reset()
 	encoder := cdx.NewBOMEncoder(&buf, cdx.BOMFileFormatJSON)
@@ -60,17 +62,28 @@ func EncodeJSONVersion(bom *cdx.BOM, version cdx.SpecVersion, indent string) ([]
 // downgrade turned into application: 1.6 defines the type, but cyclonedx-go
 // v0.12.0 rewrites it (CycloneDX/cyclonedx-go#298).
 // TODO: remove once a cyclonedx-go release keeps the type on 1.6.
-func restoreComponentTypes(before, after *[]cdx.Component) {
-	if before == nil || after == nil || len(*before) != len(*after) {
-		return
+func restoreComponentTypes(before, after *[]cdx.Component) error {
+	b, a := componentList(before), componentList(after)
+	// Types are matched by position; a list the downgrade changed would pair the wrong components.
+	if len(b) != len(a) {
+		return fmt.Errorf("CycloneDX downgrade changed the component list (%d components, %d after); cannot restore cryptographic-asset types", len(b), len(a))
 	}
-	for i := range *before {
-		b, a := &(*before)[i], &(*after)[i]
-		if b.Type == cdx.ComponentTypeCryptographicAsset {
-			a.Type = cdx.ComponentTypeCryptographicAsset
+	for i := range b {
+		if b[i].Type == cdx.ComponentTypeCryptographicAsset {
+			a[i].Type = cdx.ComponentTypeCryptographicAsset
 		}
-		restoreComponentTypes(b.Components, a.Components)
+		if err := restoreComponentTypes(b[i].Components, a[i].Components); err != nil {
+			return err
+		}
 	}
+	return nil
+}
+
+func componentList(components *[]cdx.Component) []cdx.Component {
+	if components == nil {
+		return nil
+	}
+	return *components
 }
 
 // droppedFields counts the crypto fields set before the downgrade and empty
