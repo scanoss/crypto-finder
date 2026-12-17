@@ -2,6 +2,7 @@ package cards
 
 import (
 	"bytes"
+	"encoding/json"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -128,5 +129,47 @@ func TestScanWarnsOnConflictingRuleIDs(t *testing.T) {
 	}
 	if n := strings.Count(logs.String(), "define this rule id differently"); n != 1 {
 		t.Errorf("%d conflict warnings, want 1: %s", n, logs.String())
+	}
+}
+
+// With three or more definitions of an id, the warning names the one the
+// findings use and lists every differing one; a copy of the used one is not
+// listed.
+func TestRuleMetadataWarningNamesTheUsedDefinition(t *testing.T) {
+	var logs bytes.Buffer
+	saved := log.Logger
+	log.Logger = zerolog.New(&logs)
+	t.Cleanup(func() { log.Logger = saved })
+	root := t.TempDir()
+	for dir, message := range map[string]string{"a": "AES", "bb": "AES, other text", "ccc": "AES, third text", "dd": "AES"} {
+		writeFile(t, filepath.Join(root, dir, "rules.cards"), `format: scanoss-cards/3
+rules:
+  java.test.cipher-aes:
+    severity: "INFO"
+    message: "`+message+`"
+    crypto: {assetType: "algorithm"}
+`)
+	}
+	byID, err := ruleMetadata([]string{root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := byID["java.test.cipher-aes"].Message; got != "AES" {
+		t.Errorf("findings use %q, want the definition in a/", got)
+	}
+	var warning struct {
+		Rule    string   `json:"rule"`
+		Used    string   `json:"used"`
+		Ignored []string `json:"ignored"`
+	}
+	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("%d log lines, want one warning: %s", len(lines), logs.String())
+	}
+	if err := json.Unmarshal([]byte(lines[0]), &warning); err != nil {
+		t.Fatal(err)
+	}
+	if warning.Used != "a.java.test.cipher-aes" || strings.Join(warning.Ignored, ",") != "bb.java.test.cipher-aes,ccc.java.test.cipher-aes" {
+		t.Errorf("warning = %+v, want used a/ and ignored bb/, ccc/", warning)
 	}
 }

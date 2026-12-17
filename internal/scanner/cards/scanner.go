@@ -322,7 +322,6 @@ func ruleMetadata(rulePaths []string) (map[string]rule, error) {
 		}
 		all = append(all, found...)
 	}
-	warnConflictingRules(all)
 	// A suffix two check ids share goes to the shorter one: the rule whose
 	// own id it is carries only its directory in front of it.
 	sort.SliceStable(all, func(i, j int) bool {
@@ -331,6 +330,7 @@ func ruleMetadata(rulePaths []string) (map[string]rule, error) {
 		}
 		return all[i].CheckID < all[j].CheckID
 	})
+	warnConflictingRules(all)
 	byID := make(map[string]rule, len(all))
 	for _, r := range all {
 		for id := r.CheckID; ; {
@@ -347,23 +347,30 @@ func ruleMetadata(rulePaths []string) (map[string]rule, error) {
 	return byID, nil
 }
 
-// warnConflictingRules warns once per rule id that two rule files define with
-// a different message, severity or purl: findings report only one of them.
-func warnConflictingRules(all []rule) {
-	first := make(map[string]rule, len(all))
-	warned := map[string]bool{}
-	for _, r := range all {
-		seen, ok := first[r.ID]
+// warnConflictingRules warns once per rule id that rule files define with a
+// different message, severity or purl. sorted is in ruleMetadata's order, so
+// the first definition of an id is the one findings use.
+func warnConflictingRules(sorted []rule) {
+	used := make(map[string]rule, len(sorted))
+	ignored := map[string][]string{}
+	var conflicting []string
+	for _, r := range sorted {
+		u, ok := used[r.ID]
 		if !ok {
-			first[r.ID] = r
+			used[r.ID] = r
 			continue
 		}
-		if warned[r.ID] || (seen.Message == r.Message && seen.Severity == r.Severity && seen.Metadata == r.Metadata) {
+		if u.Message == r.Message && u.Severity == r.Severity && u.Metadata == r.Metadata {
 			continue
 		}
-		warned[r.ID] = true
-		log.Warn().Str("rule", r.ID).Str("first", seen.CheckID).Str("second", r.CheckID).
-			Msg("Two rule files define this rule id differently; its findings report only one of them")
+		if len(ignored[r.ID]) == 0 {
+			conflicting = append(conflicting, r.ID)
+		}
+		ignored[r.ID] = append(ignored[r.ID], r.CheckID)
+	}
+	for _, id := range conflicting {
+		log.Warn().Str("rule", id).Str("used", used[id].CheckID).Strs("ignored", ignored[id]).
+			Msg("Rule files define this rule id differently; its findings use only one of them")
 	}
 }
 
