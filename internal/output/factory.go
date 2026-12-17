@@ -42,11 +42,13 @@ type WriterFactory struct {
 // Currently supported formats:
 //   - json: Standard JSON output (pretty-printed by default)
 //   - cyclonedx: CycloneDX 1.7 CBOM format
+//   - cyclonedx16: CycloneDX 1.6 CBOM format
 func NewWriterFactory() *WriterFactory {
 	return &WriterFactory{
 		writers: map[string]ResolvedWriter{
-			"json":      NewJSONWriter(),
-			"cyclonedx": NewCycloneDXWriter(),
+			"json":        NewJSONWriter(),
+			"cyclonedx":   NewCycloneDXWriter(),
+			"cyclonedx16": NewCycloneDX16Writer(),
 		},
 	}
 }

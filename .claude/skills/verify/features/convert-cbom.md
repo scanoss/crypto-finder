@@ -1,12 +1,13 @@
 # Convert findings to a CBOM
 
-`crypto-finder convert` turns an interim findings report into a CycloneDX 1.7 Cryptography Bill of Materials. It validates the result against the embedded CycloneDX 1.7 schema and refuses to write an invalid one, so exit 0 means the schema accepted it. `scan --format cyclonedx` does the same in one step.
+`crypto-finder convert` turns an interim findings report into a CycloneDX 1.7 Cryptography Bill of Materials, or 1.6 with `--format cyclonedx16`. It validates the result against the embedded official schema of that version and refuses to write an invalid one, so exit 0 means the schema accepted it. `scan --format cyclonedx` (or `cyclonedx16`) does the same in one step.
 
 ## Sub-features
 
 - `convert-file` converts `findings.json` to `--output cbom.json`.
 - `convert-stdin` converts from stdin (`convert < findings.json`) to stdout.
 - `scan-cyclonedx` writes a CBOM directly with `scan --format cyclonedx`.
+- `cyclonedx16` writes CycloneDX 1.6 with `--format cyclonedx16` on `scan`, `convert` or `cbom`, leaving out the algorithm family, the `key-wrap` primitive and the `dtls` protocol type, with a warning counting them.
 - `convert-invalid` makes input that is not a report exit 1 with a JSON error, and writes no CBOM.
 
 ## How to get to it (user POV)
@@ -23,7 +24,7 @@ This feature has no drive in this version. The 0.54.0 drive (OpenGrep, non-Java 
 
 - "Strict mapping": an asset whose rule metadata is incomplete is left out of the CBOM, without an error. A CBOM with fewer components than the report has assets is not automatically a bug. Check the rule metadata first.
 - Malformed or missing input fails with `invalid_arguments` at stage `input` (exit 1), like `cbom` does for an unreadable SBOM. Other `convert` failures (writer, conversion) are still untyped.
-- No separate validation command exists. Schema validation happens inside `convert`/`--format cyclonedx` (`internal/converter/validator.go`), so a written CBOM is a validated one.
+- No separate validation command exists. Schema validation happens inside `convert`/`--format cyclonedx`/`cyclonedx16` (`internal/converter/validator.go`), so a written CBOM is a validated one.
 
 ## Code paths
 

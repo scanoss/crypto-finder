@@ -135,7 +135,7 @@ Default: `10m`. Set it with `--timeout` (`90s`, `30m`, `2h`).
 | Want | Flag |
 |---|---|
 | Report to a file | `--output results.json` (default: stdout) |
-| CycloneDX CBOM | `--format cyclonedx` |
+| CycloneDX CBOM | `--format cyclonedx` (1.7) or `--format cyclonedx16` (1.6) |
 | Info / debug / errors-only logging | `-v` / `-d` / `-q` |
 | Machine-readable failures | `--error-format json` |
 | Lifecycle events on stderr (JSONL) | `--progress` |

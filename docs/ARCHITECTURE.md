@@ -73,7 +73,7 @@ stage ([ERROR_CODES.md](ERROR_CODES.md)).
 | `cardmatch` | The cards engine: compiles the ruleset into a card index and matches it against a graph's call sites |
 | `cli` | Cobra commands, flag wiring, terminal error rendering |
 | `config` | Configuration: flags, environment, config file |
-| `converter` | Interim JSON → CycloneDX 1.7 CBOM, exact-only OIDs |
+| `converter` | Interim JSON → CycloneDX 1.7 CBOM (1.6 on request), exact-only OIDs |
 | `cryptokb` | The crypto KB: contract YAML per ecosystem, embedded and installed into reach on import |
 | `deadcode` | Drops findings inside C/C++ `#if 0` blocks |
 | `deduplicator` | Per-line deduplication of assets |

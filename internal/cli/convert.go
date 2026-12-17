@@ -31,12 +31,16 @@ import (
 	"github.com/scanoss/crypto-finder/internal/output"
 )
 
-var convertOutput string
+var (
+	convertOutput string
+	convertFormat string
+)
 
 var convertCmd = &cobra.Command{
 	Use:   "convert [input-file]",
 	Short: "Convert interim JSON format to CycloneDX CBOM",
-	Long: `Convert crypto-finder interim format to CycloneDX 1.7 CBOM format.
+	Long: `Convert crypto-finder interim format to CycloneDX 1.7 CBOM format, or 1.6
+with --format cyclonedx16.
 
 The convert command transforms scan results from the interim JSON format to
 CycloneDX CBOM (Cryptography Bill of Materials) format. It applies strict
@@ -52,7 +56,8 @@ Output Destinations:
   - File: --output cbom.json
 
 Validation:
-  The converter always validates output against CycloneDX 1.7 schema.
+  The converter always validates output against the official schema of the
+  CycloneDX version it writes.
   Conversion fails if the generated CBOM is invalid.
 
 Examples:
@@ -61,6 +66,9 @@ Examples:
 
   # Convert from file to output file
   crypto-finder convert results.json --output cbom.json
+
+  # Convert to CycloneDX 1.6, for tools that do not read 1.7 yet
+  crypto-finder convert results.json --format cyclonedx16 --output cbom.json
 
   # Convert from stdin (pipe from scan)
   crypto-finder scan --rules-dir ./rules /path/to/code | crypto-finder convert
@@ -77,6 +85,18 @@ Examples:
 func init() {
 	// Add flags
 	convertCmd.Flags().StringVarP(&convertOutput, "output", "o", "", "Output file path (default: stdout)")
+	convertCmd.Flags().StringVarP(&convertFormat, "format", "f", formatCycloneDX, "Output format: cyclonedx (CycloneDX 1.7), cyclonedx16 (CycloneDX 1.6)")
+}
+
+// checkCycloneDXFormat refuses a --format value other than the two CycloneDX
+// formats convert and cbom write.
+func checkCycloneDXFormat(format string) error {
+	if format == formatCycloneDX || format == formatCycloneDX16 {
+		return nil
+	}
+	return failure.WrapUnknown(
+		fmt.Errorf("unsupported output format '%s' (supported: [%s %s])", format, formatCycloneDX, formatCycloneDX16),
+		failure.CodeInvalidArguments, failure.StageInput, "")
 }
 
 // getInputReader determines the input source and returns a reader.
@@ -116,6 +136,9 @@ func getInputReader(args []string) (io.Reader, string, func(), error) {
 }
 
 func runConvert(_ *cobra.Command, args []string) error {
+	if err := checkCycloneDXFormat(convertFormat); err != nil {
+		return err
+	}
 	// Determine input source
 	reader, inputSource, closeFunc, err := getInputReader(args)
 	if err != nil {
@@ -150,7 +173,7 @@ func runConvert(_ *cobra.Command, args []string) error {
 	}
 	// Convert to CycloneDX using the writer
 	factory := output.NewWriterFactory()
-	writer, err := factory.GetWriter("cyclonedx")
+	writer, err := factory.GetWriter(convertFormat)
 	if err != nil {
 		return fmt.Errorf("failed to get CycloneDX writer: %w", err)
 	}

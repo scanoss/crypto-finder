@@ -299,6 +299,35 @@ func TestCycloneDXWriter_WriteToFile(t *testing.T) {
 	}
 }
 
+// Each CycloneDX format writes its own spec version, and only that one.
+func TestCycloneDXFormatsWriteTheirSpecVersion(t *testing.T) {
+	t.Parallel()
+
+	for format, want := range map[string]string{"cyclonedx": "1.7", "cyclonedx16": "1.6"} {
+		writer, err := NewWriterFactory().GetWriter(format)
+		if err != nil {
+			t.Fatalf("GetWriter(%q): %v", format, err)
+		}
+		outputFile := filepath.Join(t.TempDir(), "output.cdx.json")
+		if err := writer.WriteResolved(preparedReport(t, createTestReport()), outputFile); err != nil {
+			t.Fatalf("%s: WriteResolved: %v", format, err)
+		}
+		data, err := os.ReadFile(outputFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var bom struct {
+			SpecVersion string `json:"specVersion"`
+		}
+		if err := json.Unmarshal(data, &bom); err != nil {
+			t.Fatalf("%s: output is not JSON: %v", format, err)
+		}
+		if bom.SpecVersion != want {
+			t.Errorf("%s: specVersion %q, want %s", format, bom.SpecVersion, want)
+		}
+	}
+}
+
 func TestCycloneDXWriter_WriteToStdout(t *testing.T) {
 	t.Parallel()
 

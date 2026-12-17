@@ -8,7 +8,7 @@ your consumer needs, then read its section.
 | [Interim JSON](#interim-json-format) | `scan` (default), `scan --output`, `annotate --findings-output` | `1.11` (`cryptoreach/schema`, `schemas/`) | Every finding with its metadata |
 | [Call graph export](#call-graph-export) | `scan --export-callgraph` | `6.18` interned (`6.14` with `--export-callgraph-interned-frames=false`) | Call chains and a reachability verdict per finding |
 | [Graph fragment](#graph-fragment-export) | `scan --export-graph-fragment` | `graph-fragment-1.43` | The reusable structural graph, input of `annotate` |
-| [CycloneDX CBOM](#cyclonedx-cbom-format) | `scan --format cyclonedx`, `convert`, `cbom` | CycloneDX 1.7 | A standard inventory for other tools |
+| [CycloneDX CBOM](#cyclonedx-cbom-format) | `scan --format cyclonedx`, `convert`, `cbom` | CycloneDX 1.7, or 1.6 with `--format cyclonedx16` | A standard inventory for other tools |
 
 Every schema bump is listed in [CHANGELOG.md](../CHANGELOG.md). The version
 ids and when they change: [GRAPH_IDS.md](GRAPH_IDS.md).
@@ -735,14 +735,32 @@ more than one implementation for that call site drops the ambiguous group.
 
 ## CycloneDX CBOM Format
 
-CycloneDX 1.7 compatible Cryptography Bill of Materials format for standardized reporting.
+CycloneDX Cryptography Bill of Materials format for standardized reporting.
+`scan`, `convert` and `cbom` write CycloneDX 1.7 by default, and 1.6 with
+`--format cyclonedx16`.
 
 ### Features
 
-- **Schema Validation**: Validates against CycloneDX 1.7 specification
+- **Schema Validation**: Validates against the official schema of the version written (1.7 or 1.6)
 - **Standardized Components**: Maps cryptographic assets to standardized component types
 - **Rich Metadata**: Includes algorithm properties, evidence, and provenance
 - **Industry Standard**: Compatible with CycloneDX ecosystem tools
+
+### CycloneDX 1.6
+
+`--format cyclonedx16` is for tools that do not read 1.7 yet. The CBOM is built
+as for 1.7 and then converted to 1.6, which has no place for three things a 1.7
+CBOM can carry:
+
+| Left out in 1.6 | 1.7 field |
+|---|---|
+| The algorithm family, such as `AES` | `algorithmProperties.algorithmFamily` |
+| The `key-wrap` primitive | `algorithmProperties.primitive` |
+| The `dtls` protocol type | `protocolProperties.type` |
+
+A warning on stderr counts the fields left out. Everything else (names,
+parameters, modes, padding, OIDs, evidence, dependencies) is the same in both
+versions.
 
 ### OIDs
 
@@ -821,6 +839,11 @@ crypto-finder scan /path/to/code | crypto-finder convert --output cbom.json
 
 # Direct output during scan
 crypto-finder scan --format cyclonedx --output cbom.json /path/to/code
+
+# CycloneDX 1.6 instead of 1.7
+crypto-finder scan --format cyclonedx16 --output cbom.json /path/to/code
+crypto-finder convert results.json --format cyclonedx16 --output cbom.json
+crypto-finder cbom sbom.cdx.json --format cyclonedx16 --output cbom.json
 ```
 
 ### Integration
@@ -841,7 +864,7 @@ CycloneDX CBOM output can be consumed by:
 | **Detail Level** | High (findings metadata, code snippets) | Medium (structured metadata) |
 | **File Size** | Larger | Smaller |
 | **Best For** | Deep analysis, custom tooling | Compliance, integration, reporting |
-| **Schema** | SCANOSS interim spec | CycloneDX 1.7 |
+| **Schema** | SCANOSS interim spec | CycloneDX 1.7 (1.6 with `--format cyclonedx16`) |
 | **Validation** | SCANOSS tools | CycloneDX validators |
 
 ## Related Documentation

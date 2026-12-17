@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 
+	cdx "github.com/CycloneDX/cyclonedx-go"
 	"github.com/rs/zerolog/log"
 
 	"github.com/scanoss/crypto-finder/internal/converter"
@@ -31,8 +32,12 @@ import (
 )
 
 // CycloneDXWriter implements the Writer interface for CycloneDX CBOM format.
-// It converts interim format to CycloneDX 1.7 CBOM and validates the output.
+// It converts interim format to a CycloneDX CBOM (1.7 unless SpecVersion says
+// otherwise) and validates the output.
 type CycloneDXWriter struct {
+	// SpecVersion is the CycloneDX version written. Default: 1.7
+	SpecVersion cdx.SpecVersion
+
 	// PrettyPrint enables indented formatting. Default: true
 	PrettyPrint bool
 
@@ -46,10 +51,18 @@ type CycloneDXWriter struct {
 // NewCycloneDXWriter creates a new CycloneDX writer with default settings.
 func NewCycloneDXWriter() *CycloneDXWriter {
 	return &CycloneDXWriter{
+		SpecVersion: cdx.SpecVersion1_7,
 		PrettyPrint: true,
 		Indent:      "  ", // 2 spaces
 		converter:   converter.NewConverter(),
 	}
+}
+
+// NewCycloneDX16Writer creates a CycloneDX writer that writes CycloneDX 1.6.
+func NewCycloneDX16Writer() *CycloneDXWriter {
+	w := NewCycloneDXWriter()
+	w.SpecVersion = cdx.SpecVersion1_6
+	return w
 }
 
 // WriteResolved converts an already prepared report to CycloneDX.
@@ -73,9 +86,16 @@ func (w *CycloneDXWriter) WriteResolved(report *oid.ResolvedReport, destination 
 
 	// Marshal to JSON
 	var data []byte
-	if w.PrettyPrint {
+	switch {
+	case w.SpecVersion != cdx.SpecVersion1_7:
+		indent := ""
+		if w.PrettyPrint {
+			indent = w.Indent
+		}
+		data, err = converter.EncodeJSONVersion(bom, w.SpecVersion, indent)
+	case w.PrettyPrint:
 		data, err = json.MarshalIndent(bom, "", w.Indent)
-	} else {
+	default:
 		data, err = json.Marshal(bom)
 	}
 

@@ -45,7 +45,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [scan](./scan.md): scan a project with local rules; findings JSON on a file or stdout; `--fail-on-findings` and failure exit codes. No drive in this version.
 - [reachability-project](./reachability-project.md): intra-project reachable/unreachable verdicts with `--export-callgraph-project-reachability`, checked against a `--scan-dependencies` run. No drive in this version.
 - [reachability-dependencies](./reachability-dependencies.md): `--scan-dependencies` reachability into direct and transitive dependencies (app -> liba -> libb) for Go, Python, Node and Rust. No drive in this version.
-- [convert-cbom](./convert-cbom.md): `convert` and `scan --format cyclonedx` to a CycloneDX 1.7 CBOM. No drive in this version.
+- [convert-cbom](./convert-cbom.md): `convert` and `scan --format cyclonedx` to a CycloneDX 1.7 CBOM (1.6 with `cyclonedx16`). No drive in this version.
 - [cbom-from-sbom](./cbom-from-sbom.md): the `cbom` subcommand building a CBOM for an SBOM's components from API-mined findings (driven against a local stub).
 - [callgraph-export](./callgraph-export.md): `--export-callgraph` (schema 6.18 / 6.14), chain budget, entry-point index, and `--export-graph-fragment`. No drive in this version.
 - [related-material](./related-material.md): related crypto material (salt, iv, nonce) reported at a random draw whose value reaches a KDF or cipher in another function. No drive in this version.
