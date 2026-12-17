@@ -17,6 +17,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,16 +34,23 @@ import (
 	"github.com/scanoss/crypto-finder/internal/scanner/cards"
 )
 
-// cardsRuleset gives the cards scanner the scan's ruleset directory: the
+// cardsRuleset gives the cards scanner the scan's ruleset directories: the
 // --rules-dir directories as given (the local source expands them into rule
 // files), or what the rules source loads otherwise, which for a leased
-// ruleset is its run directory.
+// ruleset is its run directory. Only --rules-dir may name several.
 func cardsRuleset(ruleDirs []string, manager *rules.Manager) func() ([]string, error) {
 	return func() ([]string, error) {
 		if len(ruleDirs) > 0 {
 			return ruleDirs, nil
 		}
-		return manager.Load()
+		dirs, err := manager.Load()
+		if err != nil {
+			return nil, err
+		}
+		if len(dirs) != 1 {
+			return nil, fmt.Errorf("the cards scanner needs one ruleset directory, got %d", len(dirs))
+		}
+		return dirs, nil
 	}
 }
 
