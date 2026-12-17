@@ -43,6 +43,11 @@ var cycloneDX17SPDXSchema string
 //go:embed schema/cryptography-defs.schema.json
 var cycloneDX17CryptographySchema string
 
+// cycloneDX16Schema is the official 1.6 schema, as shipped by cyclonedx-go.
+//
+//go:embed schema/bom-1.6.schema.json
+var cycloneDX16Schema string
+
 // Validator validates emitted JSON against the official CycloneDX 1.7 schema.
 type Validator struct{}
 
@@ -100,13 +105,19 @@ func (v *Validator) Validate(bom *cdx.BOM) error {
 // schema. It is exported so integration tests can prove malformed documents do
 // not pass a repository-only structural check.
 func (v *Validator) ValidateJSON(document []byte) error {
-	schema, err := cycloneDX17OfflineSchema()
+	return v.ValidateJSONVersion(document, cdx.SpecVersion1_7)
+}
+
+// ValidateJSONVersion validates raw output with the official, embedded schema
+// of the given CycloneDX version (1.6 or 1.7).
+func (v *Validator) ValidateJSONVersion(document []byte, version cdx.SpecVersion) error {
+	schema, err := officialOfflineSchema(version)
 	if err != nil {
-		return fmt.Errorf("official CycloneDX 1.7 schema bundle: %w", err)
+		return fmt.Errorf("official CycloneDX %s schema bundle: %w", version, err)
 	}
 	result, err := schema.Validate(gojsonschema.NewBytesLoader(document))
 	if err != nil {
-		return fmt.Errorf("official CycloneDX 1.7 schema validation failed: %w", err)
+		return fmt.Errorf("official CycloneDX %s schema validation failed: %w", version, err)
 	}
 	if result.Valid() {
 		return nil
@@ -115,25 +126,35 @@ func (v *Validator) ValidateJSON(document []byte) error {
 	for _, issue := range result.Errors() {
 		issues = append(issues, issue.String())
 	}
-	return fmt.Errorf("official CycloneDX 1.7 schema rejected BOM: %s", strings.Join(issues, "; "))
+	return fmt.Errorf("official CycloneDX %s schema rejected BOM: %s", version, strings.Join(issues, "; "))
 }
 
-// cycloneDX17OfflineSchema binds every external reference used by the official
+// officialOfflineSchema binds every external reference used by the official
 // schema before compilation. The root schema's absolute $id would otherwise
 // make gojsonschema resolve relative references through HTTP at runtime.
-func cycloneDX17OfflineSchema() (*gojsonschema.Schema, error) {
+func officialOfflineSchema(version cdx.SpecVersion) (*gojsonschema.Schema, error) {
+	var root string
+	switch version { //nolint:exhaustive // only 1.6 and 1.7 are written
+	case cdx.SpecVersion1_6:
+		root = cycloneDX16Schema
+	case cdx.SpecVersion1_7:
+		root = cycloneDX17Schema
+	default:
+		return nil, fmt.Errorf("no embedded schema for CycloneDX %s", version)
+	}
+	rootURL := "http://cyclonedx.org/schema/bom-" + version.String() + ".schema.json"
 	loader := gojsonschema.NewSchemaLoader()
 	for url, content := range map[string]string{
 		"http://cyclonedx.org/schema/jsf-0.82.schema.json":          cycloneDX17JSFSchema,
 		"http://cyclonedx.org/schema/spdx.schema.json":              cycloneDX17SPDXSchema,
 		"http://cyclonedx.org/schema/cryptography-defs.schema.json": cycloneDX17CryptographySchema,
-		"http://cyclonedx.org/schema/bom-1.7.schema.json":           cycloneDX17Schema,
+		rootURL: root,
 	} {
 		if err := loader.AddSchema(url, gojsonschema.NewStringLoader(content)); err != nil {
 			return nil, err
 		}
 	}
-	return loader.Compile(gojsonschema.NewReferenceLoader("http://cyclonedx.org/schema/bom-1.7.schema.json"))
+	return loader.Compile(gojsonschema.NewReferenceLoader(rootURL))
 }
 
 // validateStructure checks basic BOM structure requirements.

@@ -59,6 +59,8 @@ import (
 
 const (
 	formatJSON            = "json"
+	formatCycloneDX       = "cyclonedx"
+	formatCycloneDX16     = "cyclonedx16"
 	formatText            = "text"
 	defaultFormat         = formatJSON
 	defaultTimeout        = "10m"
@@ -78,7 +80,7 @@ const (
 )
 
 // SupportedFormats lists the output formats supported by the tool.
-var SupportedFormats = []string{formatJSON, "cyclonedx"}
+var SupportedFormats = []string{formatJSON, formatCycloneDX, formatCycloneDX16}
 
 var (
 	scanRules                    []string
@@ -168,7 +170,7 @@ func init() {
 	scanCmd.Flags().StringArrayVar(&scanRuleDirs, "rules-dir", []string{}, "Rule directory path (repeatable)")
 	scanCmd.Flags().StringVar(&scanCardsIndex, "cards-index", "", "Compiled card index to detect with, instead of compiling it from the ruleset's Java rules")
 	scanCmd.Flags().StringVar(&scanCardsDir, "cards-dir", "", "Cards directory to detect with, instead of the ruleset's cards/")
-	scanCmd.Flags().StringVarP(&scanFormat, "format", "f", defaultFormat, "Output format: json, cyclonedx (default: json)")
+	scanCmd.Flags().StringVarP(&scanFormat, "format", "f", defaultFormat, "Output format: json, cyclonedx (CycloneDX 1.7), cyclonedx16 (CycloneDX 1.6) (default: json)")
 	scanCmd.Flags().StringVarP(&scanOutput, "output", "o", "", "Output file path (default: stdout)")
 	scanCmd.Flags().StringSliceVar(&scanLanguages, "languages", []string{}, "Override language detection (comma-separated)")
 	scanCmd.Flags().BoolVar(&scanFailOnFind, "fail-on-findings", false, "Exit with error if findings detected")
