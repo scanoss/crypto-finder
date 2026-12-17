@@ -67,6 +67,9 @@ Examples:
   # Convert from file to output file
   crypto-finder convert results.json --output cbom.json
 
+  # Convert to CycloneDX 1.6, for tools that do not read 1.7 yet
+  crypto-finder convert results.json --format cyclonedx16 --output cbom.json
+
   # Convert from stdin (pipe from scan)
   crypto-finder scan --rules-dir ./rules /path/to/code | crypto-finder convert
 
