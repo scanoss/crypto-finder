@@ -171,6 +171,7 @@ stderr.
 | Flag | Default | Effect |
 |---|---|---|
 | `-o`, `--output <file>` | stdout | CBOM path |
+| `-f`, `--format <fmt>` | `cyclonedx` | `cyclonedx` (CycloneDX 1.7) or `cyclonedx16` (CycloneDX 1.6), as for `scan` |
 | `--max-components <n>` | `2000` | Refuse SBOMs with more distinct components |
 | `--api-key`, `--api-url`, `--allow-http` | | As for `scan` |
 
