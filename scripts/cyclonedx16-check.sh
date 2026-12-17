@@ -65,8 +65,14 @@ CF="$WORK/crypto-finder"
 OUT="$WORK/out"
 mkdir -p "$OUT"
 
+# 1.6 may drop fields, never components or their crypto properties.
+counts='[(.components | length), ([.components[]? | select(.cryptoProperties)] | length)]'
 for report in internal/converter/testdata/*.json; do
-  "$CF" convert "$report" --format cyclonedx16 --output "$OUT/convert-$(basename "$report")"
+  name=$(basename "$report")
+  "$CF" convert "$report" --format cyclonedx16 --output "$OUT/convert-$name"
+  "$CF" convert "$report" --format cyclonedx --output "$WORK/17-$name"
+  [[ $(jq -c "$counts" "$OUT/convert-$name") == "$(jq -c "$counts" "$WORK/17-$name")" ]] ||
+    die "convert-$name lost components or crypto properties against 1.7"
 done
 
 "$CF" scan --no-remote-rules --rules-dir internal/cli/testdata/v3-ruleset --format cyclonedx16 \
