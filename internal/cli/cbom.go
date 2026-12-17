@@ -25,9 +25,11 @@ import (
 	"path/filepath"
 	"strings"
 
+	cdx "github.com/CycloneDX/cyclonedx-go"
 	"github.com/spf13/cobra"
 
 	"github.com/scanoss/crypto-finder/internal/config"
+	"github.com/scanoss/crypto-finder/internal/converter"
 	"github.com/scanoss/crypto-finder/internal/failure"
 	"github.com/scanoss/crypto-finder/internal/utils"
 	"github.com/scanoss/crypto-finder/internal/version"
@@ -36,6 +38,7 @@ import (
 
 var (
 	cbomOutput        string
+	cbomFormat        string
 	cbomAPIKey        string
 	cbomAPIURL        string
 	cbomAllowHTTP     bool
@@ -45,7 +48,8 @@ var (
 var cbomCmd = &cobra.Command{
 	Use:   "cbom <sbom-file>",
 	Short: "Build a CBOM for an SBOM from SCANOSS's mined findings",
-	Long: `Build a CycloneDX 1.7 CBOM for the components an SBOM lists.
+	Long: `Build a CycloneDX 1.7 CBOM for the components an SBOM lists, or 1.6 with
+--format cyclonedx16.
 
 Nothing is scanned locally. For every component with a package URL and a
 version, cbom asks the SCANOSS API for the findings crypto-finder produced
@@ -66,6 +70,7 @@ Examples:
 
 func init() {
 	cbomCmd.Flags().StringVarP(&cbomOutput, "output", "o", "", "Output file path (default: stdout)")
+	cbomCmd.Flags().StringVarP(&cbomFormat, "format", "f", formatCycloneDX, "Output format: cyclonedx (CycloneDX 1.7), cyclonedx16 (CycloneDX 1.6)")
 	cbomCmd.Flags().StringVar(&cbomAPIKey, "api-key", "", "SCANOSS API key")
 	cbomCmd.Flags().StringVar(&cbomAPIURL, "api-url", "", "SCANOSS API base URL")
 	cbomCmd.Flags().BoolVar(&cbomAllowHTTP, allowHTTPFlag, false, allowHTTPUsage)
@@ -73,6 +78,9 @@ func init() {
 }
 
 func runCBOM(cmd *cobra.Command, args []string) error {
+	if err := checkCycloneDXFormat(cbomFormat); err != nil {
+		return err
+	}
 	data, err := readSBOM(args[0])
 	if err != nil {
 		return failure.Wrap(err, failure.CodeInvalidArguments, failure.StageInput, "failed to read the SBOM")
@@ -106,7 +114,12 @@ func runCBOM(cmd *cobra.Command, args []string) error {
 		return failure.WrapUnknown(err, failure.CodeUnknown, failure.StageExport, "failed to build the CBOM")
 	}
 
-	out, err := json.MarshalIndent(res.BOM, "", "  ")
+	var out []byte
+	if cbomFormat == formatCycloneDX16 {
+		out, err = converter.EncodeJSONVersion(res.BOM, cdx.SpecVersion1_6, "  ")
+	} else {
+		out, err = json.MarshalIndent(res.BOM, "", "  ")
+	}
 	if err != nil {
 		return failure.WrapUnknown(err, failure.CodeOutputWriteFailed, failure.StageOutput, "failed to encode the CBOM")
 	}

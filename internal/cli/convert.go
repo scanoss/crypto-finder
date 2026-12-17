@@ -85,6 +85,17 @@ func init() {
 	convertCmd.Flags().StringVarP(&convertFormat, "format", "f", formatCycloneDX, "Output format: cyclonedx (CycloneDX 1.7), cyclonedx16 (CycloneDX 1.6)")
 }
 
+// checkCycloneDXFormat refuses a --format value other than the two CycloneDX
+// formats convert and cbom write.
+func checkCycloneDXFormat(format string) error {
+	if format == formatCycloneDX || format == formatCycloneDX16 {
+		return nil
+	}
+	return failure.WrapUnknown(
+		fmt.Errorf("unsupported output format '%s' (supported: [%s %s])", format, formatCycloneDX, formatCycloneDX16),
+		failure.CodeInvalidArguments, failure.StageInput, "")
+}
+
 // getInputReader determines the input source and returns a reader.
 func getInputReader(args []string) (io.Reader, string, func(), error) {
 	if len(args) > 0 {
@@ -122,10 +133,8 @@ func getInputReader(args []string) (io.Reader, string, func(), error) {
 }
 
 func runConvert(_ *cobra.Command, args []string) error {
-	if convertFormat != formatCycloneDX && convertFormat != formatCycloneDX16 {
-		return failure.WrapUnknown(
-			fmt.Errorf("unsupported output format '%s' (supported: [%s %s])", convertFormat, formatCycloneDX, formatCycloneDX16),
-			failure.CodeInvalidArguments, failure.StageInput, "")
+	if err := checkCycloneDXFormat(convertFormat); err != nil {
+		return err
 	}
 	// Determine input source
 	reader, inputSource, closeFunc, err := getInputReader(args)

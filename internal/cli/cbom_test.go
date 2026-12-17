@@ -17,6 +17,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/scanoss/crypto-finder/internal/failure"
@@ -71,6 +73,54 @@ func TestCBOMCommand_WritesTheCBOMOfTheSBOM(t *testing.T) {
 	}
 	if bom.SpecVersion != "1.7" || len(bom.Dependencies) != 1 || bom.Dependencies[0].Ref != "pkg:npm/node-forge@1.3.1" {
 		t.Errorf("CBOM %s", data)
+	}
+}
+
+func TestCBOMCommandWritesCycloneDX16(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"rules_version":"v1","info_code":"READY","data":[{"version":"1.3.1","findings":[{"file_path":"lib/aes.js","language":"javascript","cryptographic_assets":[
+		  {"start_line":3,"end_line":3,"match":"forge.cipher.createCipher('AES-CBC', key)",
+		   "metadata":{"assetType":"algorithm","algorithmName":"AES","algorithmFamily":"AES","algorithmPrimitive":"block-cipher"},
+		   "rules":[{"id":"forge.aes"}]}]}]}]}`))
+	}))
+	t.Cleanup(server.Close)
+	cbomFormat = formatCycloneDX16
+	t.Cleanup(func() { cbomFormat = formatCycloneDX })
+
+	output, err := runCBOMWith(t, `{"bomFormat":"CycloneDX","components":[{"name":"node-forge","purl":"pkg:npm/node-forge@1.3.1"}]}`, server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bom struct {
+		SpecVersion  string `json:"specVersion"`
+		Dependencies []struct {
+			Ref string `json:"ref"`
+		} `json:"dependencies"`
+	}
+	if err := json.Unmarshal(data, &bom); err != nil {
+		t.Fatal(err)
+	}
+	if bom.SpecVersion != "1.6" || len(bom.Dependencies) != 1 || bom.Dependencies[0].Ref != "pkg:npm/node-forge@1.3.1" {
+		t.Errorf("CBOM %s", data)
+	}
+	if strings.Contains(string(data), "algorithmFamily") {
+		t.Errorf("1.6 CBOM keeps algorithmFamily: %s", data)
+	}
+}
+
+func TestCBOMCommandRefusesAnUnknownFormatBeforeReadingTheSBOM(t *testing.T) {
+	cbomFormat = "json"
+	t.Cleanup(func() { cbomFormat = formatCycloneDX })
+	err := runCBOM(cbomCmd, []string{filepath.Join(t.TempDir(), "missing.json")})
+	var out bytes.Buffer
+	renderJSONError(&out, err)
+	var payload failure.Payload
+	if jsonErr := json.Unmarshal(out.Bytes(), &payload); jsonErr != nil || payload.Code != failure.CodeInvalidArguments || !strings.Contains(payload.Message, "unsupported output format") {
+		t.Errorf("cbom --format json: %s", out.String())
 	}
 }
 
