@@ -70,6 +70,7 @@ Install the coverage checker with
 | Engine import boundary, graph id guard, equivalence, cards, scripts, feature map | `make test-guards` | `test.yml` |
 | reach's tests that need the crypto KB | `make test-reach` | `test.yml` |
 | Full suite with coverage thresholds | `make test-docker` | `test.yml` |
+| CycloneDX 1.6 CBOMs against the official CycloneDX CLI | `scripts/cyclonedx16-check.sh` | `test.yml` |
 | Lint (pinned `golangci-lint`) | `make lint` | `lint.yml` |
 | Binary size budget | `.claude/skills/verify/scripts/budgets.sh size` | `lint.yml` |
 | Feature map and PR evidence | `go run ./scripts/featuremap check-docs` | `pr-hygiene.yml` |

@@ -35,6 +35,22 @@ jobs:
       - name: Engine tests against the crypto KB
         run: make test-reach
 
+  # The CycloneDX 1.6 CBOMs of scan, convert and cbom, validated with the
+  # official CycloneDX CLI rather than the embedded schema alone. 1.7 waits for
+  # a CLI release that ships the current algorithm family registry.
+  cyclonedx16:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: 1.26.x
+
+      - name: Validate CycloneDX 1.6 CBOMs with the official CycloneDX CLI
+        run: scripts/cyclonedx16-check.sh
+
   test:
     runs-on: ubuntu-latest
     steps:
