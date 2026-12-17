@@ -72,4 +72,12 @@ drive() {
 	expect "cbom of a non-SBOM exit code" "$CF_EXIT" 1
 	expect "cbom of a non-SBOM error code" "$(error_code "$EVID/cbom-not-sbom.stderr")" invalid_arguments
 	expect "cbom of a non-SBOM made no API request" "$(wc -l <"$EVID/api-requests.jsonl")" "$before"
+
+	# 4. CycloneDX 1.6 on request: same dependencies, no 1.7-only algorithm family.
+	cf cbom-16 --error-format json cbom "$BOX/work/sbom.cdx.json" --format cyclonedx16 --output "$EVID/cbom-16.json" "${api[@]}"
+	expect "cbom --format cyclonedx16 exit code" "$CF_EXIT" 0
+	expect_jq "CBOM is CycloneDX 1.6" "$EVID/cbom-16.json" \
+		'.specVersion == "1.6" and ."$schema" == "http://cyclonedx.org/schema/bom-1.6.schema.json"'
+	expect "1.6 CBOM library dependencies (refs)" "$(jq -r '[.dependencies[]?.ref] | sort | join(",")' "$EVID/cbom-16.json" 2>/dev/null)" "pkg:npm/node-forge@1.3.1"
+	expect_jq "1.6 CBOM has no algorithmFamily" "$EVID/cbom-16.json" '[.. | objects | has("algorithmFamily")] | any | not'
 }
