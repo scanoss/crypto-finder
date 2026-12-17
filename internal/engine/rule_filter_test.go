@@ -745,3 +745,37 @@ func TestFilterRulesByLanguages_CardDirectoryMatchesDetectorNames(t *testing.T) 
 		}
 	}
 }
+
+// A C++ scan keeps the C card files: the cards scanner matches C rules on
+// C++ code and needs their rule metadata (#994).
+func TestFilterRulesByLanguages_CPPKeepsTheCCards(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	card := func(lang string) string {
+		path := filepath.Join(dir, "cards", lang, "example", "rules.cards")
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		body := "format: scanoss-cards/3\nrules:\n  example." + lang + ".rule:\n    severity: INFO\n    message: Example\n    crypto:\n      assetType: algorithm\n"
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	c, cpp, java := card("c"), card("cpp"), card("java")
+
+	for _, tc := range []struct {
+		languages []string
+		want      []string
+	}{
+		{[]string{"c++"}, []string{c, cpp}},
+		{[]string{"cpp"}, []string{c, cpp}},
+		{[]string{"c"}, []string{c}},
+		{[]string{"java"}, []string{java}},
+	} {
+		if got := filterRulesByLanguages([]string{c, cpp, java}, tc.languages); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("languages %v: got %#v, want %#v", tc.languages, got, tc.want)
+		}
+	}
+}

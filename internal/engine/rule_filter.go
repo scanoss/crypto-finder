@@ -88,7 +88,15 @@ func filterRulesByLanguages(allRules, languages []string) []string {
 	// Build lookup set from detected languages (canonical names)
 	wanted := make(map[string]bool, len(languages))
 	for _, lang := range languages {
-		wanted[cards.Canonical(lang)] = true
+		name := cards.Canonical(lang)
+		wanted[name] = true
+		// The cards scanner also matches the rules of the languages this one
+		// shares (C++ uses C's), so their metadata must survive the filter.
+		if l, ok := cards.ForName(name); ok {
+			for _, shared := range l.Shares {
+				wanted[shared] = true
+			}
+		}
 	}
 
 	filtered := make([]string, 0, len(candidateRules))
