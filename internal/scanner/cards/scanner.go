@@ -247,13 +247,20 @@ func rulesetLayout(root, language string) (rulesDir, cardsDir string) {
 	return rulesDir, cardsDir
 }
 
-// matchCatalogs matches the scanned language's catalog, then the catalogs of
-// the languages whose rules also apply. own is how many findings come from
-// the first; sites is the number of call sites it looked at.
-func matchCatalogs(primary *catalog, shared []*catalog, frag *cardmatch.FragmentJSON) (findings []*cardmatch.Finding, own, sites int, err error) {
-	findings, sites, err = primary.assets.Match(frag)
-	if err != nil {
-		return nil, 0, 0, err
+// matchCatalogs matches the scanned language's catalogs (one per ruleset
+// directory), then the catalogs of the languages whose rules also apply. own
+// is how many findings come from the first; sites is the number of call sites
+// the first catalog looked at (every catalog looks at the same ones).
+func matchCatalogs(primaries, shared []*catalog, frag *cardmatch.FragmentJSON) (findings []*cardmatch.Finding, own, sites int, err error) {
+	for i, c := range primaries {
+		more, n, err := c.assets.Match(frag)
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		if i == 0 {
+			sites = n
+		}
+		findings = append(findings, more...)
 	}
 	own = len(findings)
 	for _, c := range shared {
@@ -323,6 +330,7 @@ func ruleMetadata(rulePaths []string) (map[string]rule, error) {
 		}
 		return all[i].CheckID < all[j].CheckID
 	})
+	warnConflictingRules(all)
 	byID := make(map[string]rule, len(all))
 	for _, r := range all {
 		for id := r.CheckID; ; {
@@ -337,6 +345,33 @@ func ruleMetadata(rulePaths []string) (map[string]rule, error) {
 		}
 	}
 	return byID, nil
+}
+
+// warnConflictingRules warns once per rule id that rule files define with a
+// different message, severity or purl. sorted is in ruleMetadata's order, so
+// the first definition of an id is the one findings use.
+func warnConflictingRules(sorted []rule) {
+	used := make(map[string]rule, len(sorted))
+	ignored := map[string][]string{}
+	var conflicting []string
+	for _, r := range sorted {
+		u, ok := used[r.ID]
+		if !ok {
+			used[r.ID] = r
+			continue
+		}
+		if u.Message == r.Message && u.Severity == r.Severity && u.Metadata == r.Metadata {
+			continue
+		}
+		if len(ignored[r.ID]) == 0 {
+			conflicting = append(conflicting, r.ID)
+		}
+		ignored[r.ID] = append(ignored[r.ID], r.CheckID)
+	}
+	for _, id := range conflicting {
+		log.Warn().Str("rule", id).Str("used", used[id].CheckID).Strs("ignored", ignored[id]).
+			Msg("Rule files define this rule id differently; its findings use only one of them")
+	}
 }
 
 // loadRules reads the rules of the rule files (YAML, or the rules: blocks of v3 card files)
@@ -404,22 +439,35 @@ func loadRules(dir string) ([]rule, error) { //nolint:gocognit,gocyclo // comple
 	return all, err
 }
 
-// rulesetRoot is the one ruleset directory the catalog is loaded from.
-func (s *Scanner) rulesetRoot() (string, error) {
+// rulesetRoots are the ruleset directories the catalogs are loaded from, one
+// per directory, in the order given and without repeats.
+func (s *Scanner) rulesetRoots() ([]string, error) {
 	if s.opts.RulesDir != "" {
-		return s.opts.RulesDir, nil
+		return []string{s.opts.RulesDir}, nil
 	}
 	if s.opts.Ruleset == nil {
-		return "", fmt.Errorf("the cards scanner has no ruleset")
+		return nil, fmt.Errorf("the cards scanner has no ruleset")
 	}
 	dirs, err := s.opts.Ruleset()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	if len(dirs) != 1 {
-		return "", fmt.Errorf("the cards scanner needs one ruleset directory, got %d", len(dirs))
+	roots := make([]string, 0, len(dirs))
+	seen := make(map[string]bool, len(dirs))
+	for _, dir := range dirs {
+		if key := filepath.Clean(dir); !seen[key] {
+			seen[key] = true
+			roots = append(roots, dir)
+		}
 	}
-	return dirs[0], nil
+	if len(roots) == 0 {
+		return nil, fmt.Errorf("the cards scanner has no ruleset directory")
+	}
+	// An index or cards directory override replaces one ruleset's own.
+	if len(roots) > 1 && (s.opts.IndexPath != "" || s.opts.CardsDir != "") {
+		return nil, fmt.Errorf("--cards-index and --cards-dir take one ruleset directory, got %d", len(roots))
+	}
+	return roots, nil
 }
 
 // Initialize checks the options. There is no executable to probe.
@@ -451,7 +499,7 @@ func (s *Scanner) GetInfo() scanner.Info {
 // findings for the options' language and each further one. rulePaths only
 // feed the rule-version stamp.
 func (s *Scanner) Scan(_ context.Context, target string, rulePaths []string, toolInfo entities.ToolInfo) (*entities.InterimReport, error) {
-	root, err := s.rulesetRoot()
+	roots, err := s.rulesetRoots()
 	if err != nil {
 		return nil, err
 	}
@@ -460,14 +508,14 @@ func (s *Scanner) Scan(_ context.Context, target string, rulePaths []string, too
 		return nil, err
 	}
 	used := map[*catalog]bool{}
-	results, err := s.match(target, root, s.opts, ruleInfo, used)
+	results, err := s.match(target, roots, s.opts, ruleInfo, used)
 	if err != nil {
 		return nil, err
 	}
 	for _, also := range s.opts.Also {
 		opts := s.opts
 		opts.Language, opts.Fragment, opts.Also = also.Language, also.Fragment, nil
-		more, err := s.match(target, root, opts, ruleInfo, used)
+		more, err := s.match(target, roots, opts, ruleInfo, used)
 		if err != nil {
 			return nil, err
 		}
@@ -481,27 +529,38 @@ func (s *Scanner) Scan(_ context.Context, target string, rulePaths []string, too
 	return report, nil
 }
 
+// catalogsOf loads, from each ruleset directory, the catalog of opts'
+// language and those of the languages whose rules also apply (a C++ scan
+// also matches the C rules). It adds them to used.
+func (s *Scanner) catalogsOf(roots []string, opts Options, lang Language, used map[*catalog]bool) (primaries, shared []*catalog, err error) {
+	for _, root := range roots {
+		primary, err := s.catalogs.get(opts, root)
+		if err != nil {
+			return nil, nil, err
+		}
+		primaries = append(primaries, primary)
+		used[primary] = true
+		for _, name := range lang.Shares {
+			other := opts
+			other.Language = name
+			c, err := s.catalogs.get(other, root)
+			if err != nil {
+				return nil, nil, err
+			}
+			shared = append(shared, c)
+			used[c] = true
+		}
+	}
+	return primaries, shared, nil
+}
+
 // match builds target's call sites in opts' language and matches that
 // language's cards against them. It adds the catalogs it matched to used.
-func (s *Scanner) match(target, root string, opts Options, ruleInfo map[string]rule, used map[*catalog]bool) ([]detection, error) {
-	primary, err := s.catalogs.get(opts, root)
+func (s *Scanner) match(target string, roots []string, opts Options, ruleInfo map[string]rule, used map[*catalog]bool) ([]detection, error) {
+	lang, _ := ForName(opts.language())
+	primaries, shared, err := s.catalogsOf(roots, opts, lang, used)
 	if err != nil {
 		return nil, err
-	}
-	used[primary] = true
-	// The catalogs of the languages whose rules also apply (a C++ scan
-	// also matches the C rules).
-	lang, _ := ForName(opts.language())
-	shared := make([]*catalog, 0, len(lang.Shares))
-	for _, name := range lang.Shares {
-		other := opts
-		other.Language = name
-		c, err := s.catalogs.get(other, root)
-		if err != nil {
-			return nil, err
-		}
-		shared = append(shared, c)
-		used[c] = true
 	}
 	fragmentSpan := perf.StartQuiet("cards.fragment")
 	fragment, err := opts.Fragment(target)
@@ -515,7 +574,7 @@ func (s *Scanner) match(target, root string, opts Options, ruleInfo map[string]r
 	// read, so the rest of the fragment is released before the match.
 	sourceLines := fragment.SourceLines
 	fragment = graphfrag.GraphFragmentExport{}
-	findings, own, sites, err := matchCatalogs(primary, shared, matcherFragment)
+	findings, own, sites, err := matchCatalogs(primaries, shared, matcherFragment)
 	if err != nil {
 		return nil, fmt.Errorf("match the cards against %s: %w", target, err)
 	}

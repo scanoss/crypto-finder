@@ -45,7 +45,8 @@ crypto-finder scan --ruleset-version v1.39.0 /path/to/code
 # Fetch another ruleset your key has access to
 crypto-finder scan --ruleset <name> /path/to/code
 
-# Add local rules to the remote ruleset
+# Detect with local rules instead of the remote ruleset's cards
+# (the remote ruleset is still fetched; --no-remote-rules skips it)
 crypto-finder scan --rules-dir ./my-rules /path/to/code
 
 # Local rules only, no API

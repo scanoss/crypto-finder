@@ -183,11 +183,15 @@ func TestScanCompilesTheRulesetItIsGiven(t *testing.T) {
 		t.Errorf("rule ids = %v, want x.java.test.cipher-aes", ids)
 	}
 	ruleset = []string{release, release}
-	if _, err := NewScannerFactory(Options{
+	again, err := NewScannerFactory(Options{
 		Fragment: func(string) (graphfrag.GraphFragmentExport, error) { return fragment, nil },
 		Ruleset:  func() ([]string, error) { return ruleset, nil },
-	})().Scan(t.Context(), t.TempDir(), filtered, entities.ToolInfo{}); err == nil {
-		t.Error("two ruleset directories: want an error")
+	})().Scan(t.Context(), t.TempDir(), filtered, entities.ToolInfo{})
+	if err != nil {
+		t.Fatalf("the same ruleset directory twice: %v", err)
+	}
+	if n := len(again.Findings); n != len(report.Findings) {
+		t.Errorf("the same ruleset directory twice: %d findings, want %d", n, len(report.Findings))
 	}
 }
 
