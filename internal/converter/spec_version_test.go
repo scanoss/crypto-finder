@@ -83,6 +83,7 @@ func TestEncodeJSONVersionWritesValidCycloneDX16(t *testing.T) {
 		Schema      string `json:"$schema"`
 		SpecVersion string `json:"specVersion"`
 		Components  []struct {
+			Type             string `json:"type"`
 			Name             string `json:"name"`
 			CryptoProperties struct {
 				OID                 string         `json:"oid"`
@@ -96,6 +97,11 @@ func TestEncodeJSONVersionWritesValidCycloneDX16(t *testing.T) {
 	}
 	if got.SpecVersion != "1.6" || got.Schema != "http://cyclonedx.org/schema/bom-1.6.schema.json" {
 		t.Errorf("specVersion %q, $schema %q", got.SpecVersion, got.Schema)
+	}
+	for _, c := range got.Components {
+		if c.Type != "cryptographic-asset" {
+			t.Errorf("%s has type %q, want cryptographic-asset", c.Name, c.Type)
+		}
 	}
 	aes, kw, dtls := got.Components[0].CryptoProperties, got.Components[1].CryptoProperties, got.Components[2].CryptoProperties
 	if _, ok := aes.AlgorithmProperties["algorithmFamily"]; ok {

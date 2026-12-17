@@ -80,4 +80,5 @@ drive() {
 		'.specVersion == "1.6" and ."$schema" == "http://cyclonedx.org/schema/bom-1.6.schema.json"'
 	expect "1.6 CBOM library dependencies (refs)" "$(jq -r '[.dependencies[]?.ref] | sort | join(",")' "$EVID/cbom-16.json" 2>/dev/null)" "pkg:npm/node-forge@1.3.1"
 	expect_jq "1.6 CBOM has no algorithmFamily" "$EVID/cbom-16.json" '[.. | objects | has("algorithmFamily")] | any | not'
+	expect "1.6 CBOM component types" "$(jq -r '[.components[].type] | sort | join(",")' "$EVID/cbom-16.json" 2>/dev/null)" "cryptographic-asset,library"
 }

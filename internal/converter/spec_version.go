@@ -33,22 +33,44 @@ func EncodeJSONVersion(bom *cdx.BOM, version cdx.SpecVersion, indent string) ([]
 		return nil, fmt.Errorf("BOM cannot be nil")
 	}
 	var buf bytes.Buffer
+	if err := cdx.NewBOMEncoder(&buf, cdx.BOMFileFormatJSON).EncodeVersion(bom, version); err != nil {
+		return nil, fmt.Errorf("encode CycloneDX %s: %w", version, err)
+	}
+	var downgraded cdx.BOM
+	if err := cdx.NewBOMDecoder(&buf, cdx.BOMFileFormatJSON).Decode(&downgraded); err != nil {
+		return nil, fmt.Errorf("decode CycloneDX %s: %w", version, err)
+	}
+	restoreComponentTypes(bom.Components, downgraded.Components)
+
+	buf.Reset()
 	encoder := cdx.NewBOMEncoder(&buf, cdx.BOMFileFormatJSON)
 	encoder.SetPretty(indent != "")
-	if err := encoder.EncodeVersion(bom, version); err != nil {
+	if err := encoder.Encode(&downgraded); err != nil {
 		return nil, fmt.Errorf("encode CycloneDX %s: %w", version, err)
 	}
 	data := bytes.TrimRight(buf.Bytes(), "\n")
 	if err := NewValidator().ValidateJSONVersion(data, version); err != nil {
 		return nil, err
 	}
-
-	var downgraded cdx.BOM
-	if err := cdx.NewBOMDecoder(bytes.NewReader(data), cdx.BOMFileFormatJSON).Decode(&downgraded); err != nil {
-		return nil, fmt.Errorf("decode CycloneDX %s: %w", version, err)
-	}
 	warnDroppedFields(bom, &downgraded, version)
 	return data, nil
+}
+
+// restoreComponentTypes puts cryptographic-asset back on the components the
+// downgrade turned into application: 1.6 defines the type, but cyclonedx-go
+// v0.12.0 rewrites it (CycloneDX/cyclonedx-go#298).
+// TODO: remove once a cyclonedx-go release keeps the type on 1.6.
+func restoreComponentTypes(before, after *[]cdx.Component) {
+	if before == nil || after == nil || len(*before) != len(*after) {
+		return
+	}
+	for i := range *before {
+		b, a := &(*before)[i], &(*after)[i]
+		if b.Type == cdx.ComponentTypeCryptographicAsset {
+			a.Type = cdx.ComponentTypeCryptographicAsset
+		}
+		restoreComponentTypes(b.Components, a.Components)
+	}
 }
 
 // droppedFields counts the crypto fields set before the downgrade and empty

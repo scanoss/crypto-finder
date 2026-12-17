@@ -110,6 +110,21 @@ func TestCBOMCommandWritesCycloneDX16(t *testing.T) {
 	if strings.Contains(string(data), "algorithmFamily") {
 		t.Errorf("1.6 CBOM keeps algorithmFamily: %s", data)
 	}
+	var types struct {
+		Components []struct {
+			Type string `json:"type"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(data, &types); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0, len(types.Components))
+	for _, c := range types.Components {
+		got = append(got, c.Type)
+	}
+	if strings.Join(got, ",") != "library,cryptographic-asset" && strings.Join(got, ",") != "cryptographic-asset,library" {
+		t.Errorf("1.6 CBOM component types %v, want a library and a cryptographic-asset", got)
+	}
 }
 
 func TestCBOMCommandRefusesAnUnknownFormatBeforeReadingTheSBOM(t *testing.T) {
