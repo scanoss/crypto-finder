@@ -31,7 +31,13 @@ var Patterns = []configfile.Pattern{
 	{Glob: "**/postgresql.conf", Format: configfile.FormatPostgreSQL},
 	{Glob: "**/postgresql.auto.conf", Format: configfile.FormatPostgreSQL},
 	{Glob: "**/nginx.conf", Format: configfile.FormatNginx},
+	// The directory decides before the file name: nginx/conf.d/ssl.conf is nginx.
 	{Glob: "**/nginx/**/*.conf", Format: configfile.FormatNginx},
+	{Glob: "**/nginx/sites-available/*", Format: configfile.FormatNginx},
+	{Glob: "**/nginx/sites-enabled/*", Format: configfile.FormatNginx},
+	{Glob: "**/apache2/**/*.conf", Format: configfile.FormatApache},
+	{Glob: "**/httpd/**/*.conf", Format: configfile.FormatApache},
+	{Glob: "**/postgresql/**/*.conf", Format: configfile.FormatPostgreSQL},
 	{Glob: "**/httpd.conf", Format: configfile.FormatApache},
 	{Glob: "**/apache2.conf", Format: configfile.FormatApache},
 	{Glob: "**/ssl.conf", Format: configfile.FormatApache},
@@ -50,7 +56,13 @@ var sourceExt = map[string]bool{".go": true, ".java": true, ".kt": true, ".scala
 
 // Scan reads target and returns one finding per file that declares crypto.
 func Scan(target string, skipPatterns []string) ([]entities.Finding, []configfile.Warning, error) {
-	patterns := append([]configfile.Pattern{}, Patterns...)
+	// Site files often have no extension; other kinds of file kept beside
+	// them are not sites.
+	var patterns []configfile.Pattern
+	for _, ext := range []string{"json", "yaml", "yml", "md", "txt", "sh", "html", "js", "py", "xml", "csv", "log"} {
+		patterns = append(patterns, configfile.Pattern{Glob: "**/nginx/sites-*/*." + ext})
+	}
+	patterns = append(patterns, Patterns...)
 	for _, ext := range sortedKeys(sourceExt) {
 		patterns = append(patterns, configfile.Pattern{Glob: "**/*" + ext})
 	}

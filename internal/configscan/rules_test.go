@@ -200,3 +200,31 @@ func TestOccurrenceKeysIgnoreWhereTheSettingSits(t *testing.T) {
 		t.Errorf("a repeated group: want two distinct keys, got %v", dup)
 	}
 }
+
+// The directory decides a file's format; files that are not configs give nothing.
+func TestConfigDirectories(t *testing.T) {
+	files := map[string]string{
+		"etc/nginx/sites-available/mysite":                  "server { listen 443 ssl; ssl_protocols TLSv1.1; }\n",
+		"etc/apache2/sites-available/default-ssl.conf":      "<VirtualHost *:443>\n  SSLProtocol -all +TLSv1.2\n</VirtualHost>\n",
+		"etc/postgresql/16/main/conf.d/tls.conf":            "ssl_min_protocol_version = 'TLSv1.2'\n",
+		"etc/nginx/sites-available/backup.json":             `{"ssl_protocols": "TLSv1"}` + "\n",
+		"etc/nginx/sites-available/README":                  "This site uses ssl_protocols TLSv1.3 for security; see docs.\n",
+		"etc/nginx/sites-available/app.tmpl":                "server { ssl_protocols {{ .Protocols }}; ssl_ecdh_curve ${CURVES}; }\n",
+		"etc/nginx/conf.d/apache-by-mistake.conf":           "<VirtualHost *:443>\n  SSLProtocol TLSv1\n</VirtualHost>\n",
+		"etc/apache2/sites-available/nginx-by-mistake.conf": "server { ssl_protocols TLSv1; }\n",
+		"etc/postgresql/16/main/conf.d/commented.conf":      "# ssl_min_protocol_version = 'TLSv1'\nport = 5432\n",
+	}
+	got := map[string]bool{}
+	for file := range scanAssets(t, files) {
+		got[file] = true
+	}
+	for _, file := range []string{"etc/nginx/sites-available/mysite", "etc/apache2/sites-available/default-ssl.conf", "etc/postgresql/16/main/conf.d/tls.conf"} {
+		if !got[file] {
+			t.Errorf("%s: not read", file)
+		}
+		delete(got, file)
+	}
+	for file := range got {
+		t.Errorf("%s: reported, but it is not a config of that format", file)
+	}
+}
