@@ -35,7 +35,7 @@ func detect(group []configfile.Entry) []declared {
 			return groups("postgresql", key, split(v, ":"))
 		case "ssl_min_protocol_version", "ssl_max_protocol_version":
 			return protocols("postgresql", key, []string{v})
-		case "ssl_ciphers":
+		case "ssl_ciphers", "ssl_tls13_ciphers":
 			return suites("postgresql", key, split(v, ":"))
 		}
 	case configfile.FormatNginx:
@@ -76,14 +76,10 @@ func split(v, sep string) []string {
 	return out
 }
 
-func rule(product, key, what string) string {
-	return "config." + product + "." + strings.ReplaceAll(strings.ToLower(key), "_", "-") + "." + what
-}
-
 func groups(product, key string, names []string) []declared {
 	var out []declared
 	for _, n := range names {
-		out = append(out, declared{rule: rule(product, key, "group"), message: "TLS key exchange group declared in configuration",
+		out = append(out, declared{rule: rule(product, key, whatGroup), message: "TLS key exchange group declared in configuration",
 			metadata: map[string]string{"assetType": "algorithm", "algorithmPrimitive": "key-agree", "algorithmName": n}})
 	}
 	return out
@@ -92,7 +88,7 @@ func groups(product, key string, names []string) []declared {
 func signatures(product, key string, names []string) []declared {
 	var out []declared
 	for _, n := range names {
-		out = append(out, declared{rule: rule(product, key, "signature"), message: "TLS signature algorithm declared in configuration",
+		out = append(out, declared{rule: rule(product, key, whatSignature), message: "TLS signature algorithm declared in configuration",
 			metadata: map[string]string{"assetType": "algorithm", "algorithmPrimitive": "signature", "algorithmName": n}})
 	}
 	return out
@@ -107,7 +103,7 @@ func protocols(product, key string, versions []string) []declared {
 		if strings.HasPrefix(v, "SSLv") {
 			ptype, version = "ssl", strings.TrimPrefix(v, "SSLv")
 		}
-		out = append(out, declared{rule: rule(product, key, "protocol"), message: "TLS protocol version declared in configuration",
+		out = append(out, declared{rule: rule(product, key, whatProtocol), message: "TLS protocol version declared in configuration",
 			metadata: map[string]string{"assetType": "protocol", "protocolType": ptype, "protocolVersion": version, "algorithmName": v}})
 	}
 	return out
@@ -121,7 +117,7 @@ func suites(product, key string, names []string) []declared {
 		if strings.ContainsAny(n[:1], "!-+@") || strings.ToUpper(n) == n && !strings.Contains(n, "_") && !strings.Contains(n, "-") {
 			continue
 		}
-		out = append(out, declared{rule: rule(product, key, "cipher-suite"), message: "TLS cipher suite declared in configuration",
+		out = append(out, declared{rule: rule(product, key, whatCipherSuite), message: "TLS cipher suite declared in configuration",
 			metadata: map[string]string{"assetType": "protocol", "protocolType": "tls", "protocolCipherSuites": n, "algorithmName": n}})
 	}
 	return out
@@ -197,13 +193,13 @@ func detectObject(group []configfile.Entry) []declared {
 			}
 		}
 		return []declared{
-			{rule: "config.x509.certificate", message: "X.509 certificate", identity: fp, metadata: map[string]string{
+			{rule: RuleX509Certificate, message: "X.509 certificate", identity: fp, metadata: map[string]string{
 				"assetType": "certificate", "certificateFormat": "X.509", "certificateType": "x509",
 				"certificateSerialNumber": get("serialNumber"), "subject": get("subject"), "issuer": get("issuer"),
 				"notValidBefore": get("notBefore"), "notValidAfter": get("notAfter"), "fingerprintSHA256": fp,
 				"signatureAlgorithmName": get("signatureAlgorithm")}},
-			{rule: "config.x509.signature", message: "Certificate signature algorithm", identity: fp, entry: attr["signatureAlgorithm"], metadata: signatureMetadata(get)},
-			{rule: "config.x509.public-key", message: "Certificate public key", identity: fp, entry: attr["publicKeyAlgorithm"], metadata: pub},
+			{rule: RuleX509Signature, message: "Certificate signature algorithm", identity: fp, entry: attr["signatureAlgorithm"], metadata: signatureMetadata(get)},
+			{rule: RuleX509PublicKey, message: "Certificate public key", identity: fp, entry: attr["publicKeyAlgorithm"], metadata: pub},
 		}
 	case "privateKey":
 		md := map[string]string{"assetType": "related-crypto-material", "materialType": "private-key", "materialAlgorithm": get("algorithm"),
@@ -219,7 +215,7 @@ func detectObject(group []configfile.Entry) []declared {
 			md["encrypted"] = "true"
 			md["encryptionAlgorithm"] = get("encryptionAlgorithm")
 		}
-		return []declared{{rule: "config.key.private-key", message: "Private key", identity: get("publicKeyFingerprintSHA256"), metadata: md}}
+		return []declared{{rule: RulePrivateKey, message: "Private key", identity: get("publicKeyFingerprintSHA256"), metadata: md}}
 	}
 	return nil
 }

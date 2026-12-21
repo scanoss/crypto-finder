@@ -64,17 +64,38 @@ func Scan(target string, skipPatterns []string) ([]entities.Finding, []configfil
 	lines := map[string][]string{}
 	byFile := map[string][]entities.CryptographicAsset{}
 	var order []string
+	tls := map[string]*tlsSettings{}
+	add := func(e configfile.Entry, a declared) {
+		if _, ok := byFile[e.File]; !ok {
+			order = append(order, e.File)
+		}
+		byFile[e.File] = append(byFile[e.File], toAsset(target, e, a, lines))
+	}
 	for _, group := range groupObjects(entries) {
 		for _, a := range detect(group) {
+			if a.rule == "" {
+				continue
+			}
 			e := group[0]
 			if a.entry != nil {
 				e = *a.entry
 			}
-			asset := toAsset(target, e, a, lines)
-			if _, ok := byFile[e.File]; !ok {
-				order = append(order, e.File)
+			add(e, a)
+			if a.metadata["assetType"] == "protocol" || a.metadata["algorithmPrimitive"] == "key-agree" {
+				t := tls[e.File]
+				if t == nil {
+					t = &tlsSettings{first: e}
+					tls[e.File] = t
+				}
+				t.groups = t.groups || a.metadata["algorithmPrimitive"] == "key-agree"
 			}
-			byFile[e.File] = append(byFile[e.File], asset)
+		}
+	}
+	for _, file := range sortedKeys(tls) {
+		if t := tls[file]; !t.groups {
+			if d, ok := defaultGroups(t.first); ok {
+				add(t.first, d)
+			}
 		}
 	}
 	sort.Strings(order)
@@ -85,7 +106,39 @@ func Scan(target string, skipPatterns []string) ([]entities.Finding, []configfil
 	return out, warnings, nil
 }
 
-func sortedKeys(m map[string]bool) []string {
+// tlsSettings is what one file sets for TLS: its first setting, and whether
+// it names key exchange groups.
+type tlsSettings struct {
+	first  configfile.Entry
+	groups bool
+}
+
+// defaultGroups reports a file that sets TLS but no groups: the connection
+// uses the library's default groups, which depend on its version.
+func defaultGroups(first configfile.Entry) (declared, bool) {
+	id := rule(productOf(first.Format), "", whatDefaultGroups)
+	if id == "" {
+		return declared{}, false
+	}
+	return declared{rule: id, message: "TLS set without key exchange groups in this file: the library default groups apply",
+		metadata: map[string]string{"assetType": "protocol", "protocolType": "tls", "tlsGroups": "default"}}, true
+}
+
+func productOf(format string) string {
+	switch format {
+	case configfile.FormatOpenSSL:
+		return "openssl"
+	case configfile.FormatPostgreSQL:
+		return "postgresql"
+	case configfile.FormatNginx:
+		return "nginx"
+	case configfile.FormatApache:
+		return "apache"
+	}
+	return ""
+}
+
+func sortedKeys[V any](m map[string]V) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
 		out = append(out, k)
