@@ -11,10 +11,11 @@
   ],
   "properties": {
     "version": {
-      "const": "1.11",
+      "const": "1.12",
       "type": "string",
       "description": "Version of the interim report schema (e.g., \"1.11\")",
       "examples": [
+        "1.12",
         "1.11",
         "1.10",
         "1.9",
@@ -109,8 +110,6 @@
       "type": "object",
       "description": "A single detected cryptographic element",
       "required": [
-        "start_line",
-        "end_line",
         "match",
         "status",
         "metadata"
@@ -220,6 +219,48 @@
         "classical": {
           "$ref": "#/definitions/ClassicalAssessment",
           "description": "Classical security of an asset that names an algorithm, from the same dataset (v1.11+): whether attacks that need no quantum computer, or the authorities that track them, already rule it out. Independent of pqc: MD5 is not_applicable to PQC and broken. Absent on an asset that names no algorithm."
+        },
+        "origin": {
+          "type": "string",
+          "enum": [
+            "code",
+            "file",
+            "embedded",
+            "binary"
+          ],
+          "description": "What the asset was read from; omitted means code (v1.12+)"
+        },
+        "config_entry": {
+          "type": "object",
+          "description": "Configuration entry an asset of origin file was read from (v1.12+)",
+          "required": [
+            "format",
+            "path",
+            "offset"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "format": {
+              "type": "string"
+            },
+            "document": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "block": {
+              "type": "string"
+            },
+            "path": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
         }
       },
       "oneOf": [
@@ -234,7 +275,29 @@
           ]
         }
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "not": {
+              "properties": {
+                "origin": {
+                  "const": "file"
+                }
+              },
+              "required": [
+                "origin"
+              ]
+            }
+          },
+          "then": {
+            "required": [
+              "start_line",
+              "end_line"
+            ]
+          }
+        }
+      ]
     },
     "DependencyInfo": {
       "type": "object",
@@ -258,12 +321,16 @@
         },
         "markers": {
           "type": "array",
-          "items": {"type": "string"},
+          "items": {
+            "type": "string"
+          },
           "description": "Python only: PEP 508 environment markers under which the project's lock installs the dependency, as written; absent when unconditional"
         },
         "extras": {
           "type": "array",
-          "items": {"type": "string"},
+          "items": {
+            "type": "string"
+          },
           "description": "Python only: extras the project enables on the dependency"
         }
       },

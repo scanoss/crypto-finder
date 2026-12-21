@@ -19,6 +19,9 @@ package entities
 
 import "github.com/scanoss/reach/cryptoreach/schema"
 
+// OriginFile marks an asset read from a configuration file, certificate or key.
+const OriginFile = schema.OriginFile
+
 // InterimFormatVersion is the current version of the interim report schema.
 const InterimFormatVersion = schema.InterimFormatVersion
 
@@ -41,6 +44,8 @@ type (
 	ServedReachability = schema.ServedReachability
 	// RuleInfo contains information about the detection rule that identified an asset.
 	RuleInfo = schema.RuleInfo
+	// ConfigEntry locates an asset read from a configuration file (v1.12+).
+	ConfigEntry = schema.ConfigEntry
 
 	// PQCClassification is an asset's post-quantum classification (v1.8+).
 	PQCClassification = schema.PQCClassification
