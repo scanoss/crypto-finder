@@ -114,7 +114,7 @@ func protocols(product, key string, versions []string) []declared {
 func suites(product, key string, names []string) []declared {
 	var out []declared
 	for _, n := range names {
-		if strings.ContainsAny(n[:1], "!-+@") || strings.ToUpper(n) == n && !strings.Contains(n, "_") && !strings.Contains(n, "-") {
+		if strings.ContainsAny(n[:1], "!-+@") || strings.ToUpper(n) == n && !strings.Contains(n, "_") && !strings.Contains(n, "-") || isSelector(n) {
 			continue
 		}
 		out = append(out, declared{rule: rule(product, key, whatCipherSuite), message: "TLS cipher suite declared in configuration",
@@ -237,4 +237,9 @@ func signatureMetadata(get func(string) string) map[string]string {
 		md["keyLength"] = get("publicKeyParameters")
 	}
 	return md
+}
+
+// isSelector tells an OpenSSL selector (kDHEPSK, aRSA, eNULL) from a suite.
+func isSelector(n string) bool {
+	return len(n) > 1 && n[0] >= 'a' && n[0] <= 'z' && n[1] >= 'A' && n[1] <= 'Z'
 }
