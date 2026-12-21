@@ -36,6 +36,7 @@ var Patterns = []configfile.Pattern{
 	{Glob: "**/openssl*.cnf", Format: configfile.FormatOpenSSL},
 	{Glob: "**/postgresql.conf", Format: configfile.FormatPostgreSQL},
 	{Glob: "**/postgresql.auto.conf", Format: configfile.FormatPostgreSQL},
+	{Glob: "**/postgres*.conf", Format: configfile.FormatPostgreSQL},
 	{Glob: "**/nginx.conf", Format: configfile.FormatNginx},
 	// The directory decides before the file name: nginx/conf.d/ssl.conf is nginx.
 	{Glob: "**/nginx/**/*.conf", Format: configfile.FormatNginx},
@@ -43,10 +44,25 @@ var Patterns = []configfile.Pattern{
 	{Glob: "**/nginx/sites-enabled/*", Format: configfile.FormatNginx},
 	{Glob: "**/apache2/**/*.conf", Format: configfile.FormatApache},
 	{Glob: "**/httpd/**/*.conf", Format: configfile.FormatApache},
+	{Glob: "**/apache/**/*.conf", Format: configfile.FormatApache},
 	{Glob: "**/postgresql/**/*.conf", Format: configfile.FormatPostgreSQL},
-	{Glob: "**/httpd.conf", Format: configfile.FormatApache},
-	{Glob: "**/apache2.conf", Format: configfile.FormatApache},
-	{Glob: "**/ssl.conf", Format: configfile.FormatApache},
+	{Glob: "**/httpd*.conf", Format: configfile.FormatApache},
+	{Glob: "**/apache*.conf", Format: configfile.FormatApache},
+	{Glob: "**/*default-ssl.conf", Format: configfile.FormatApache},
+	{Glob: "**/*default-ssl", Format: configfile.FormatApache},
+	{Glob: "**/*-default.conf", Format: configfile.FormatApache},
+	{Glob: "**/sites-available/*.conf", Format: configfile.FormatApache},
+	{Glob: "**/sites-enabled/*.conf", Format: configfile.FormatApache},
+	{Glob: "**/*nginx*.conf", Format: configfile.FormatNginx},
+	{Glob: "**/default.conf", Format: configfile.FormatNginx},
+	// Any other .conf is read by what it holds: ssl.conf and conf.d/ are used
+	// by both Apache and nginx.
+	{Glob: "**/*.conf", Format: configfile.FormatPostgreSQL, Sniff: "ssl_min_protocol_version"},
+	{Glob: "**/*.conf", Format: configfile.FormatApache, Sniff: "SSLCipherSuite"},
+	{Glob: "**/*.conf", Format: configfile.FormatApache, Sniff: "SSLProtocol"},
+	{Glob: "**/*.conf", Format: configfile.FormatApache, Sniff: "SSLOpenSSLConfCmd"},
+	{Glob: "**/*.conf", Format: configfile.FormatNginx, Sniff: "ssl_protocols"},
+	{Glob: "**/*.conf", Format: configfile.FormatNginx, Sniff: "ssl_ciphers"},
 	// java.security is left out: its disabledAlgorithms lists what Java
 	// forbids, which read as assets would be crypto in use.
 }
@@ -63,9 +79,12 @@ func Scan(target string, skipPatterns []string) ([]entities.Finding, []configfil
 	for _, ext := range []string{"json", "yaml", "yml", "md", "rst", "txt", "toml", "tmpl", "j2", "erb", "sh", "html", "js", "py", "xml", "csv", "log"} {
 		patterns = append(patterns, configfile.Pattern{Glob: "**/nginx/sites-*/*." + ext})
 	}
-	for _, name := range []string{"README*", "LICENSE*", "COPYING*", "NOTICE*", "CHANGELOG*", "AUTHORS*", "Makefile", "Dockerfile*"} {
+	for _, name := range []string{"README*", "LICENSE*", "COPYING*", "NOTICE*", "CHANGELOG*", "AUTHORS*", "Makefile", "Dockerfile*", ".*",
+		"*.bak", "*~", "*.dpkg-*", "*.orig", "*.save", "*.swp", "*.old", "*.backup", "*.disabled", "*.rej"} {
 		patterns = append(patterns, configfile.Pattern{Glob: "**/nginx/sites-*/" + name})
 	}
+	// An extensionless certificate beside the sites, such as fullchain.
+	patterns = append(patterns, configfile.Pattern{Glob: "**/nginx/sites-*/*", Format: configfile.FormatPEM, Sniff: "-----BEGIN "})
 	patterns = append(patterns, Patterns...)
 	for _, ext := range sortedKeys(sourceExt) {
 		patterns = append(patterns, configfile.Pattern{Glob: "**/*" + ext})

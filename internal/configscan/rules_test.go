@@ -213,12 +213,25 @@ func TestConfigDirectories(t *testing.T) {
 		"etc/nginx/conf.d/apache-by-mistake.conf":           "<VirtualHost *:443>\n  SSLProtocol TLSv1\n</VirtualHost>\n",
 		"etc/apache2/sites-available/nginx-by-mistake.conf": "server { ssl_protocols TLSv1; }\n",
 		"etc/postgresql/16/main/conf.d/commented.conf":      "# ssl_min_protocol_version = 'TLSv1'\nport = 5432\n",
+		"etc/nginx/sites-available/site.bak":                "server { ssl_protocols TLSv1; }\n",
+		"etc/nginx/sites-available/site~":                   "server { ssl_protocols TLSv1; }\n",
+		"etc/nginx/sites-available/NOTES":                   "Set these in nginx: ssl_protocols TLSv1;\n",
+		// Read by content: any .conf, wherever it sits.
+		"docker/conf.d/app.conf":         "server {\n  server_name ${HOST};\n  ssl_protocols TLSv1.2;\n}\n",
+		"deploy/ssl.conf":                "SSLProtocol -all +TLSv1.2\n",
+		"deploy/pg/tls.conf":             "ssl_min_protocol_version = 'TLSv1.2'\n",
+		"conf.d/settings.conf":           `{"ssl_protocols": "TLSv1", "ssl_ciphers": "RC4-SHA"}` + "\n",
+		"conf.d/howto.conf":              "Set these in nginx:\n    ssl_ciphers RC4-SHA;\n",
+		"etc/dovecot/conf.d/10-ssl.conf": "ssl_protocols = !SSLv3\nssl_cipher_list = ALL:!LOW\n",
+		"etc/vsftpd.conf":                "ssl_enable=YES\nssl_ciphers=HIGH\n",
+		"etc/proftpd/tls.conf":           "TLSProtocol TLSv1.2\nTLSCipherSuite HIGH\n",
 	}
 	got := map[string]bool{}
 	for file := range scanAssets(t, files) {
 		got[file] = true
 	}
-	for _, file := range []string{"etc/nginx/sites-available/mysite", "etc/apache2/sites-available/default-ssl.conf", "etc/postgresql/16/main/conf.d/tls.conf"} {
+	for _, file := range []string{"etc/nginx/sites-available/mysite", "etc/apache2/sites-available/default-ssl.conf", "etc/postgresql/16/main/conf.d/tls.conf",
+		"docker/conf.d/app.conf", "deploy/ssl.conf", "deploy/pg/tls.conf"} {
 		if !got[file] {
 			t.Errorf("%s: not read", file)
 		}
