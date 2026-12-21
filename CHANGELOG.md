@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-21
+### Added
+- C and C++ cards may gate string-literal patterns on `#include` contexts, so a
+  rule can report an algorithm name only in files that include a given library.
+### Fixed
+- C++ scans report the findings of the C rules again when the ruleset also has
+  C++ rules. In C++-only projects, rule ids now carry the language prefix that
+  mixed C/C++ scans already use, so their `finding_id` changes too; match
+  findings across versions by `occurrence_key`. (#994)
+
 ## [1.8.0] - 2026-12-17
 ### Added
 - `scan`, `convert` and `cbom` take `--format cyclonedx16` to write a CycloneDX 1.6
