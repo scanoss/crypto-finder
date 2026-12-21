@@ -202,8 +202,7 @@ func detectObject(group []configfile.Entry) []declared {
 				"certificateSerialNumber": get("serialNumber"), "subject": get("subject"), "issuer": get("issuer"),
 				"notValidBefore": get("notBefore"), "notValidAfter": get("notAfter"), "fingerprintSHA256": fp,
 				"signatureAlgorithmName": get("signatureAlgorithm")}},
-			{rule: "config.x509.signature", message: "Certificate signature algorithm", identity: fp, entry: attr["signatureAlgorithm"], metadata: map[string]string{
-				"assetType": "algorithm", "algorithmPrimitive": "signature", "algorithmName": get("signatureAlgorithm"), "oid": get("signatureAlgorithmOID")}},
+			{rule: "config.x509.signature", message: "Certificate signature algorithm", identity: fp, entry: attr["signatureAlgorithm"], metadata: signatureMetadata(get)},
 			{rule: "config.x509.public-key", message: "Certificate public key", identity: fp, entry: attr["publicKeyAlgorithm"], metadata: pub},
 		}
 	case "privateKey":
@@ -232,4 +231,14 @@ func isDigits(s string) bool {
 		}
 	}
 	return s != ""
+}
+
+// signatureMetadata names a certificate's signature; a self-signed one is
+// made with the certificate's own key, whose size the dataset needs.
+func signatureMetadata(get func(string) string) map[string]string {
+	md := map[string]string{"assetType": "algorithm", "algorithmPrimitive": "signature", "algorithmName": get("signatureAlgorithm"), "oid": get("signatureAlgorithmOID")}
+	if get("subject") == get("issuer") && isDigits(get("publicKeyParameters")) {
+		md["keyLength"] = get("publicKeyParameters")
+	}
+	return md
 }

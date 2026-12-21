@@ -56,3 +56,5 @@ require (
 )
 
 replace github.com/scanoss/reach => ../reach
+
+replace github.com/scanoss/crypto-pqc-dataset => ../crypto-pqc-dataset
