@@ -745,3 +745,35 @@ func TestFilterRulesByLanguages_CardDirectoryMatchesDetectorNames(t *testing.T) 
 		}
 	}
 }
+
+// A C++ scan runs the C rules (cards.Language.Shares), so it keeps the C card
+// files even when C++ card files are present; a C scan does not gain C++ ones.
+func TestFilterRulesByLanguages_CPPKeepsSharedCCards(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeCard := func(lang string) string {
+		card := filepath.Join(dir, "cards", lang, "example", "rules.cards")
+		if err := os.MkdirAll(filepath.Dir(card), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		body := "format: scanoss-cards/3\nrules:\n  example." + lang + ".digest:\n    severity: INFO\n    message: Example\n    crypto:\n      assetType: algorithm\n"
+		if err := os.WriteFile(card, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return card
+	}
+	cCard, cppCard := writeCard("c"), writeCard("cpp")
+	javaRule := writeRuleFile(t, dir, "java.yaml", "rules:\n  - id: java-rule\n    languages: [java]\n")
+	all := []string{cCard, cppCard, javaRule}
+
+	for _, languages := range [][]string{{"cpp"}, {"c++"}, {"C++"}} {
+		got := filterRulesByLanguages(all, languages)
+		if !reflect.DeepEqual(got, []string{cCard, cppCard}) {
+			t.Errorf("languages %v: got %#v, want the c and cpp card files", languages, got)
+		}
+	}
+	if got := filterRulesByLanguages(all, []string{"c"}); !reflect.DeepEqual(got, []string{cCard}) {
+		t.Errorf("C scan: got %#v, want only the c card file", got)
+	}
+}
