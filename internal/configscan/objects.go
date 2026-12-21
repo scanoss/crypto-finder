@@ -3,10 +3,17 @@
 
 package configscan
 
-import "github.com/scanoss/reach/configfile"
+import (
+	"encoding/asn1"
+	"encoding/hex"
+	"math/big"
+	"strconv"
+
+	"github.com/scanoss/reach/configfile"
+)
 
 // detectObject reports a certificate (with its signature and public key) or a
-// private key.
+// private key, naming the raw OIDs reach reads.
 func detectObject(group []configfile.Entry) []declared {
 	attr := map[string]*configfile.Entry{}
 	for i := range group {
@@ -19,65 +26,128 @@ func detectObject(group []configfile.Entry) []declared {
 		return ""
 	}
 	switch group[0].Path[0] {
-	case "certificate":
+	case configfile.SectionCertificate:
 		if get("error") != "" {
 			return nil
 		}
 		fp := get("fingerprintSHA256")
-		pub := map[string]string{"assetType": "related-crypto-material", "materialType": "public-key", "materialAlgorithm": get("publicKeyAlgorithm"),
-			"algorithmName": get("publicKeyAlgorithm"), "publicKeyFingerprintSHA256": get("publicKeyFingerprintSHA256")}
-		if p := get("publicKeyParameters"); p != "" {
-			if isDigits(p) {
-				pub["materialSize"] = p
-			} else {
-				pub["materialCurve"] = p
-			}
+		sigName, pubName := oidName(get("signatureAlgorithmOID")), oidName(get("publicKeyAlgorithmOID"))
+		size, curve := keyParameters(get("publicKeyAlgorithmOID"), get("publicKeyParametersOID"), get("subjectPublicKeyInfo"))
+		pub := map[string]string{"assetType": "related-crypto-material", "materialType": "public-key", "materialAlgorithm": pubName,
+			"algorithmName": pubName, "publicKeyFingerprintSHA256": get("publicKeyFingerprintSHA256")}
+		setParameters(pub, size, curve)
+		sig := map[string]string{"assetType": "algorithm", "algorithmPrimitive": "signature", "algorithmName": sigName, "oid": get("signatureAlgorithmOID")}
+		// Only a certificate its own key signs tells the signature's key size.
+		if get("selfSigned") == "true" && size != "" {
+			sig["keyLength"] = size
 		}
 		return []declared{
 			{rule: RuleX509Certificate, message: "X.509 certificate", identity: fp, metadata: map[string]string{
 				"assetType": "certificate", "certificateFormat": "X.509", "certificateType": "x509",
 				"certificateSerialNumber": get("serialNumber"), "subject": get("subject"), "issuer": get("issuer"),
 				"notValidBefore": get("notBefore"), "notValidAfter": get("notAfter"), "fingerprintSHA256": fp,
-				"signatureAlgorithmName": get("signatureAlgorithm")}},
-			{rule: RuleX509Signature, message: "Certificate signature algorithm", identity: fp, entry: attr["signatureAlgorithm"], metadata: signatureMetadata(get)},
-			{rule: RuleX509PublicKey, message: "Certificate public key", identity: fp, entry: attr["publicKeyAlgorithm"], metadata: pub},
+				"signatureAlgorithmName": sigName}},
+			{rule: RuleX509Signature, message: "Certificate signature algorithm", identity: fp,
+				entry: named(group[0], "signatureAlgorithm", sigName), metadata: sig},
+			{rule: RuleX509PublicKey, message: "Certificate public key", identity: fp,
+				entry: named(group[0], "publicKeyAlgorithm", pubName), metadata: pub},
 		}
-	case "privateKey":
-		md := map[string]string{"assetType": "related-crypto-material", "materialType": "private-key", "materialAlgorithm": get("algorithm"),
-			"algorithmName": get("algorithm"), "publicKeyFingerprintSHA256": get("publicKeyFingerprintSHA256")}
-		if p := get("parameters"); p != "" {
-			if isDigits(p) {
-				md["materialSize"] = p
-			} else {
-				md["materialCurve"] = p
-			}
+	case configfile.SectionPrivateKey:
+		algOID := get("algorithmOID")
+		alg := oidName(algOID)
+		if algOID == "" {
+			alg = pemKeyAlgorithms[get("pemType")]
+			algOID = pemKeyOIDs[alg]
 		}
+		md := map[string]string{"assetType": "related-crypto-material", "materialType": "private-key", "materialAlgorithm": alg,
+			"algorithmName": alg, "publicKeyFingerprintSHA256": get("publicKeyFingerprintSHA256")}
+		size, curve := keyParameters(algOID, get("parametersOID"), get("subjectPublicKeyInfo"))
+		setParameters(md, size, curve)
 		if get("encrypted") == "true" {
 			md["encrypted"] = "true"
-			md["encryptionAlgorithm"] = get("encryptionAlgorithm")
+			md["encryptionAlgorithm"] = firstOf(oidName(get("encryptionCipherOID")), oidName(get("encryptionSchemeOID")), get("dekInfoCipher"))
 		}
-		return []declared{{rule: RulePrivateKey, message: "Private key", identity: get("publicKeyFingerprintSHA256"), metadata: md}}
+		return []declared{{rule: RulePrivateKey, message: "Private key", identity: get("publicKeyFingerprintSHA256"),
+			entry: privateKeyEntry(group[0], alg, get("error"), get("encrypted"), get("pemType")), metadata: md}}
 	}
 	return nil
 }
 
-func isDigits(s string) bool {
-	for _, c := range s {
-		if c < '0' || c > '9' {
-			return false
-		}
-	}
-	return s != ""
+// pemKeyOIDs are the key algorithm OIDs a legacy PEM type's algorithm stands for.
+var pemKeyOIDs = map[string]string{"RSA": oidRSA, "ECDSA": oidECPublicKey}
+
+// named is the entry an asset is reported at, under the attribute name and
+// value it had when reach named algorithms, so its path and key stay stable.
+func named(at configfile.Entry, key, value string) *configfile.Entry {
+	at.Path, at.Value = []string{at.Path[0], key}, value
+	return &at
 }
 
-// signatureMetadata names a certificate's signature; a self-signed one is
-// made with the certificate's own key, whose size the dataset needs.
-func signatureMetadata(get func(string) string) map[string]string {
-	md := map[string]string{"assetType": "algorithm", "algorithmPrimitive": "signature", "algorithmName": get("signatureAlgorithm"), "oid": get("signatureAlgorithmOID")}
-	if get("subject") == get("issuer") && isDigits(get("publicKeyParameters")) {
-		md["keyLength"] = get("publicKeyParameters")
+func privateKeyEntry(at configfile.Entry, alg, errMsg, encrypted, pemType string) *configfile.Entry {
+	switch {
+	case alg != "":
+		return named(at, "algorithm", alg)
+	case errMsg != "":
+		return named(at, "error", errMsg)
+	case encrypted == "true":
+		return named(at, "encrypted", "true")
+	case pemType == "OPENSSH PRIVATE KEY":
+		return named(at, "format", "openssh")
 	}
-	return md
+	return &at
+}
+
+// keyParameters returns an RSA key's modulus size or an EC key's curve name.
+func keyParameters(algOID, paramsOID, spkiHex string) (size, curve string) {
+	switch algOID {
+	case oidRSA:
+		return rsaModulusBits(spkiHex), ""
+	case oidECPublicKey:
+		return "", oidName(paramsOID)
+	}
+	return "", ""
+}
+
+// rsaModulusBits reads the modulus from the SubjectPublicKeyInfo's ASN.1,
+// not through x509, so a key x509 rejects still gets its size.
+func rsaModulusBits(spkiHex string) string {
+	der, err := hex.DecodeString(spkiHex)
+	if err != nil || len(der) == 0 {
+		return ""
+	}
+	var spki struct {
+		Algorithm asn1.RawValue
+		PublicKey asn1.BitString
+	}
+	if _, err := asn1.Unmarshal(der, &spki); err != nil {
+		return ""
+	}
+	var pub struct {
+		N *big.Int
+		E int
+	}
+	if _, err := asn1.Unmarshal(spki.PublicKey.Bytes, &pub); err != nil || pub.N == nil {
+		return ""
+	}
+	return strconv.Itoa(pub.N.BitLen())
+}
+
+func setParameters(md map[string]string, size, curve string) {
+	if size != "" {
+		md["materialSize"] = size
+	}
+	if curve != "" {
+		md["materialCurve"] = curve
+	}
+}
+
+func firstOf(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // isSelector tells an OpenSSL selector (kDHEPSK, aRSA, eNULL) from a suite.
