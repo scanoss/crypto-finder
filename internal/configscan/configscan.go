@@ -65,11 +65,18 @@ func Scan(target string, skipPatterns []string) ([]entities.Finding, []configfil
 	byFile := map[string][]entities.CryptographicAsset{}
 	var order []string
 	tls := map[string]*tlsSettings{}
+	productGroups := map[string]bool{} // products some file sets groups for
+	includes := includingFiles(entries)
+	seen := map[string]int{}
 	add := func(e configfile.Entry, a declared) {
 		if _, ok := byFile[e.File]; !ok {
 			order = append(order, e.File)
 		}
-		byFile[e.File] = append(byFile[e.File], toAsset(target, e, a, lines))
+		asset := toAsset(target, e, a, lines)
+		id := occurrenceIdentity(e, a)
+		seen[id]++
+		asset.OccurrenceKey = occurrenceKey(id, seen[id])
+		byFile[e.File] = append(byFile[e.File], asset)
 	}
 	for _, group := range groupObjects(entries) {
 		for _, a := range detect(group) {
@@ -87,12 +94,17 @@ func Scan(target string, skipPatterns []string) ([]entities.Finding, []configfil
 					t = &tlsSettings{first: e}
 					tls[e.File] = t
 				}
-				t.groups = t.groups || a.metadata["algorithmPrimitive"] == "key-agree"
+				if a.metadata["algorithmPrimitive"] == "key-agree" {
+					t.groups = true
+					productGroups[productOf(e.Format)] = true
+				}
 			}
 		}
 	}
 	for _, file := range sortedKeys(tls) {
-		if t := tls[file]; !t.groups {
+		// Groups set in an included file or another file of the product may
+		// apply here: say nothing rather than something wrong.
+		if t := tls[file]; !t.groups && !includes[file] && !productGroups[productOf(t.first.Format)] {
 			if d, ok := defaultGroups(t.first); ok {
 				add(t.first, d)
 			}
@@ -195,19 +207,42 @@ func toAsset(target string, e configfile.Entry, d declared, lines map[string][]s
 		a.StartCol = e.Column
 		a.EndCol = e.Column + len(e.Value)
 	}
-	a.OccurrenceKey = occurrenceKey(e, d)
 	return a
 }
 
-// occurrenceKey identifies one declared asset: file, entry and what it names,
-// so two certificates of one file, or two groups of one setting, never collide.
-func occurrenceKey(e configfile.Entry, d declared) string {
-	parts := []string{"config/1", e.File, e.Format, itoa(e.Document), e.Block, strings.Join(e.Path, "\x1f"), d.rule, d.metadata["algorithmName"] + d.metadata["protocolVersion"] + d.metadata["protocolCipherSuites"], d.identity}
-	if e.Block == "" {
-		parts = append(parts, itoa(int(e.Offset)))
+// occurrenceIdentity is what one declared asset is, never where it sits in
+// the file, so an edit elsewhere in the file keeps its key: file, setting
+// path, rule, the name it declares, and the certificate or key fingerprint.
+// A PEM block index stands in only for an object with no fingerprint.
+func occurrenceIdentity(e configfile.Entry, d declared) string {
+	block := ""
+	if d.identity == "" {
+		block = e.Block
 	}
-	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return strings.Join([]string{"config/1", e.File, e.Format, itoa(e.Document), block, strings.Join(e.Path, "\x1f"), d.rule,
+		d.metadata["algorithmName"] + d.metadata["protocolVersion"] + d.metadata["protocolCipherSuites"], d.identity}, "\x00")
+}
+
+// occurrenceKey keys the nth asset of one identity in the file: two server
+// blocks setting the same group are its first and second occurrence.
+func occurrenceKey(identity string, nth int) string {
+	sum := sha256.Sum256([]byte(identity + "\x00" + itoa(nth)))
 	return "cfg1:" + hex.EncodeToString(sum[:12])
+}
+
+// includingFiles are the files that pull in other files.
+func includingFiles(entries []configfile.Entry) map[string]bool {
+	out := map[string]bool{}
+	for _, e := range entries {
+		if len(e.Path) == 0 {
+			continue
+		}
+		switch strings.ToLower(e.Path[len(e.Path)-1]) {
+		case "include", ".include", "includeoptional", "include_dir", "include_if_exists":
+			out[e.File] = true
+		}
+	}
+	return out
 }
 
 func matchOf(target string, e configfile.Entry, cache map[string][]string) string {

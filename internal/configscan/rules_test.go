@@ -4,6 +4,7 @@
 package configscan
 
 import (
+	"github.com/scanoss/crypto-finder/internal/entities"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -90,7 +91,7 @@ func TestRuleIDsMatchTheSchema(t *testing.T) {
 	}
 }
 
-func scanFiles(t *testing.T, files map[string]string) map[string][]string {
+func scanAssets(t *testing.T, files map[string]string) map[string][]entities.CryptographicAsset {
 	t.Helper()
 	dir := t.TempDir()
 	for name, body := range files {
@@ -106,33 +107,96 @@ func scanFiles(t *testing.T, files map[string]string) map[string][]string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := map[string][]string{}
+	out := map[string][]entities.CryptographicAsset{}
 	for _, f := range findings {
-		for _, a := range f.CryptographicAssets {
-			out[f.FilePath] = append(out[f.FilePath], a.Rules[0].ID)
-		}
+		out[f.FilePath] = f.CryptographicAssets
 	}
 	return out
 }
 
-func TestDefaultGroupsWhenTLSSetsNoGroups(t *testing.T) {
-	got := scanFiles(t, map[string]string{
-		"nginx.conf":            "http { server { ssl_conf_command Ciphersuites TLS_CHACHA20_POLY1305_SHA256; } }\n",
-		"grouped/nginx.conf":    "http { server { ssl_protocols TLSv1.3; ssl_ecdh_curve X25519MLKEM768:X25519; } }\n",
-		"postgresql.conf":       "ssl_tls13_ciphers = 'TLS_AES_256_GCM_SHA384'\n",
-		"openssl.cnf":           "[system_default_sect]\nSignatureAlgorithms = ed25519\n",
-		"conf/apache2/ssl.conf": "SSLProtocol -all +TLSv1.3\nSSLOpenSSLConfCmd Groups X25519\n",
-	})
-	want := map[string][]string{
-		"nginx.conf":            {"config.nginx.ssl-conf-command.cipher-suite", "config.nginx.default-groups"},
-		"grouped/nginx.conf":    {"config.nginx.ssl-protocols.protocol", "config.nginx.ssl-ecdh-curve.group", "config.nginx.ssl-ecdh-curve.group"},
-		"postgresql.conf":       {"config.postgresql.ssl-tls13-ciphers.cipher-suite", "config.postgresql.default-groups"},
-		"openssl.cnf":           {"config.openssl.signaturealgorithms.signature"},
-		"conf/apache2/ssl.conf": {"config.apache.sslprotocol.protocol", "config.apache.sslopensslconfcmd.group"},
+// declaredIn lists file's assets as "rule name" lines.
+func declaredIn(t *testing.T, files map[string]string, file string) string {
+	t.Helper()
+	var b []string
+	for _, a := range scanAssets(t, files)[file] {
+		b = append(b, a.Rules[0].ID+" "+a.Metadata["algorithmName"])
 	}
-	for file, ids := range want {
-		if strings.Join(got[file], " ") != strings.Join(ids, " ") {
-			t.Errorf("%s: got %v, want %v", file, got[file], ids)
+	return strings.Join(b, "\n")
+}
+
+func TestDefaultGroups(t *testing.T) {
+	const suiteOnly = "http { server { ssl_conf_command Ciphersuites TLS_CHACHA20_POLY1305_SHA256; } }\n"
+	cases := []struct {
+		name  string
+		files map[string]string
+		file  string
+		want  string
+	}{
+		{"suites and no groups", map[string]string{"nginx.conf": suiteOnly}, "nginx.conf",
+			"config.nginx.ssl-conf-command.cipher-suite TLS_CHACHA20_POLY1305_SHA256\nconfig.nginx.default-groups "},
+		{"postgresql tls13 ciphers", map[string]string{"postgresql.conf": "ssl_tls13_ciphers = 'TLS_AES_256_GCM_SHA384'\n"}, "postgresql.conf",
+			"config.postgresql.ssl-tls13-ciphers.cipher-suite TLS_AES_256_GCM_SHA384\nconfig.postgresql.default-groups "},
+		{"groups set", map[string]string{"nginx.conf": "http { ssl_protocols TLSv1.3; ssl_ecdh_curve X25519MLKEM768; }\n"}, "nginx.conf",
+			"config.nginx.ssl-protocols.protocol TLSv1.3\nconfig.nginx.ssl-ecdh-curve.group X25519MLKEM768"},
+		{"file includes another", map[string]string{"nginx.conf": "http { include conf.d/*.conf; server { ssl_protocols TLSv1.3; } }\n"}, "nginx.conf",
+			"config.nginx.ssl-protocols.protocol TLSv1.3"},
+		{"another file of the product sets groups", map[string]string{"nginx.conf": suiteOnly,
+			"nginx/conf.d/tls.conf": "ssl_ecdh_curve X25519;\n"}, "nginx.conf",
+			"config.nginx.ssl-conf-command.cipher-suite TLS_CHACHA20_POLY1305_SHA256"},
+		{"no TLS setting", map[string]string{"openssl.cnf": "[system_default_sect]\nSignatureAlgorithms = ed25519\n"}, "openssl.cnf",
+			"config.openssl.signaturealgorithms.signature ed25519"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := declaredIn(t, c.files, c.file); got != c.want {
+				t.Errorf("got\n%s\nwant\n%s", got, c.want)
+			}
+		})
+	}
+}
+
+// Values a detector cannot name give no asset, never a made-up one.
+func TestUnnamedValuesGiveNothing(t *testing.T) {
+	cases := map[string]string{
+		"nginx.conf":      "http { ssl_ecdh_curve auto; ssl_protocols all; }\n",
+		"openssl.cnf":     "[s]\nGroups = ?*X25519MLKEM768 / ?*X25519:-X448:DEFAULT\nCurves = $ENV::G\nMinProtocol = None\nCipherString = HIGH:TLSv1.2:SSLv3:kDHEPSK:!aNULL:@SECLEVEL=2\n",
+		"postgresql.conf": "ssl_min_protocol_version = ''\n",
+		"ssl.conf":        "SSLProtocol all -SSLv3\nSSLCipherSuite \"ECDHE-RSA-AES128-GCM-SHA256:HIGH\"\n",
+	}
+	want := map[string]string{
+		"nginx.conf":      "",
+		"openssl.cnf":     "config.openssl.groups.group X25519MLKEM768\nconfig.openssl.groups.group X25519",
+		"postgresql.conf": "",
+		"ssl.conf":        "config.apache.sslciphersuite.cipher-suite ECDHE-RSA-AES128-GCM-SHA256\nconfig.apache.default-groups ",
+	}
+	for file, body := range cases {
+		if got := declaredIn(t, map[string]string{file: body}, file); got != want[file] {
+			t.Errorf("%s: got\n%s\nwant\n%s", file, got, want[file])
 		}
+	}
+}
+
+func keys(t *testing.T, file, body string) []string {
+	t.Helper()
+	var out []string
+	for _, a := range scanAssets(t, map[string]string{file: body})[file] {
+		out = append(out, a.OccurrenceKey)
+	}
+	return out
+}
+
+// An edit elsewhere in the file keeps every key, so triage survives it.
+func TestOccurrenceKeysIgnoreWhereTheSettingSits(t *testing.T) {
+	before := keys(t, "nginx.conf", "http { server { ssl_ecdh_curve X25519; } server { ssl_ecdh_curve X25519; } }\n")
+	after := keys(t, "nginx.conf", "# main\nhttp {\n  # tls\n  server {\n    ssl_ecdh_curve X25519;\n  }\n  server { ssl_ecdh_curve X25519; }\n}\n")
+	if strings.Join(before, " ") != strings.Join(after, " ") {
+		t.Errorf("keys moved with the edit: %v, then %v", before, after)
+	}
+	if len(before) != 2 || before[0] == before[1] {
+		t.Errorf("two server blocks: want two distinct keys, got %v", before)
+	}
+	dup := keys(t, "postgresql.conf", "ssl_groups = 'X25519:X25519'\n")
+	if len(dup) != 2 || dup[0] == dup[1] {
+		t.Errorf("a repeated group: want two distinct keys, got %v", dup)
 	}
 }

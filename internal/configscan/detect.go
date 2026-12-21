@@ -4,6 +4,7 @@
 package configscan
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/scanoss/reach/configfile"
@@ -16,7 +17,10 @@ func detect(group []configfile.Entry) []declared {
 		return detectObject(group)
 	}
 	key := strings.ToLower(e.Path[len(e.Path)-1])
-	v := e.Value
+	v := strings.Trim(strings.TrimSpace(e.Value), `"'`)
+	if strings.Contains(v, "$") { // a variable: the value is decided elsewhere
+		return nil
+	}
 	switch e.Format {
 	case configfile.FormatOpenSSL:
 		switch key {
@@ -76,11 +80,23 @@ func split(v, sep string) []string {
 	return out
 }
 
-func groups(product, key string, names []string) []declared {
+// name is an algorithm, group or suite name as libraries spell them.
+var name = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]*$`)
+
+// groups reports the groups a list enables. OpenSSL 3.5 marks a group
+// optional (?) or key-share (*) and tuples them with /; a removed (-) group,
+// a keyword (DEFAULT) or nginx's auto names nothing in use.
+func groups(product, key string, list []string) []declared {
 	var out []declared
-	for _, n := range names {
-		out = append(out, declared{rule: rule(product, key, whatGroup), message: "TLS key exchange group declared in configuration",
-			metadata: map[string]string{"assetType": "algorithm", "algorithmPrimitive": "key-agree", "algorithmName": n}})
+	for _, item := range list {
+		for _, n := range strings.Split(item, "/") {
+			n = strings.TrimLeft(strings.TrimSpace(n), "?*")
+			if !name.MatchString(n) || strings.EqualFold(n, "auto") || strings.ToUpper(n) == n && !strings.ContainsAny(n, "0123456789") {
+				continue
+			}
+			out = append(out, declared{rule: rule(product, key, whatGroup), message: "TLS key exchange group declared in configuration",
+				metadata: map[string]string{"assetType": "algorithm", "algorithmPrimitive": "key-agree", "algorithmName": n}})
+		}
 	}
 	return out
 }
@@ -88,33 +104,44 @@ func groups(product, key string, names []string) []declared {
 func signatures(product, key string, names []string) []declared {
 	var out []declared
 	for _, n := range names {
+		if !name.MatchString(n) {
+			continue
+		}
 		out = append(out, declared{rule: rule(product, key, whatSignature), message: "TLS signature algorithm declared in configuration",
 			metadata: map[string]string{"assetType": "algorithm", "algorithmPrimitive": "signature", "algorithmName": n}})
 	}
 	return out
 }
 
+// protocolVersions are the version names libraries accept, lower-cased, with
+// the protocol and version they mean; anything else (all, None, "") names none.
+var protocolVersions = map[string][2]string{
+	"sslv2": {"ssl", "2"}, "sslv3": {"ssl", "3"},
+	"tlsv1": {"tls", "1.0"}, "tlsv1.0": {"tls", "1.0"}, "tlsv1.1": {"tls", "1.1"}, "tlsv1.2": {"tls", "1.2"}, "tlsv1.3": {"tls", "1.3"},
+	"dtlsv1": {"dtls", "1.0"}, "dtlsv1.0": {"dtls", "1.0"}, "dtlsv1.2": {"dtls", "1.2"},
+}
+
 // protocols reports TLS versions; "TLSv1.2" becomes version "1.2".
 func protocols(product, key string, versions []string) []declared {
 	var out []declared
 	for _, v := range versions {
-		version := strings.TrimPrefix(strings.TrimPrefix(v, "TLSv"), "TLS")
-		ptype := "tls"
-		if strings.HasPrefix(v, "SSLv") {
-			ptype, version = "ssl", strings.TrimPrefix(v, "SSLv")
+		pv, ok := protocolVersions[strings.ToLower(strings.TrimSpace(v))]
+		if !ok {
+			continue
 		}
 		out = append(out, declared{rule: rule(product, key, whatProtocol), message: "TLS protocol version declared in configuration",
-			metadata: map[string]string{"assetType": "protocol", "protocolType": ptype, "protocolVersion": version, "algorithmName": v}})
+			metadata: map[string]string{"assetType": "protocol", "protocolType": pv[0], "protocolVersion": pv[1], "algorithmName": v}})
 	}
 	return out
 }
 
-// suites reports cipher suite names; OpenSSL keywords and exclusions
-// (HIGH, !aNULL, @SECLEVEL=2) are not suites and are left out.
+// suites reports cipher suite names; OpenSSL keywords, selectors, exclusions
+// (HIGH, kDHEPSK, !aNULL, @SECLEVEL=2) and protocol names are not suites.
 func suites(product, key string, names []string) []declared {
 	var out []declared
 	for _, n := range names {
-		if strings.ContainsAny(n[:1], "!-+@") || strings.ToUpper(n) == n && !strings.Contains(n, "_") && !strings.Contains(n, "-") || isSelector(n) {
+		_, isProtocol := protocolVersions[strings.ToLower(n)]
+		if !name.MatchString(n) || isProtocol || isSelector(n) || strings.ToUpper(n) == n && !strings.ContainsAny(n, "_-") {
 			continue
 		}
 		out = append(out, declared{rule: rule(product, key, whatCipherSuite), message: "TLS cipher suite declared in configuration",
@@ -149,10 +176,10 @@ func apacheProtocols(v string) []string {
 	for _, t := range strings.Fields(v) {
 		switch {
 		case strings.HasPrefix(t, "-"):
-			name := t[1:]
+			off := t[1:]
 			kept := on[:0]
 			for _, o := range on {
-				if !strings.EqualFold(o, name) {
+				if !strings.EqualFold(o, off) {
 					kept = append(kept, o)
 				}
 			}

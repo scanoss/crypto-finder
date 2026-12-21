@@ -209,7 +209,9 @@ func (c *Converter) convertAggregatedAsset(aggregated *AggregatedAsset) (*cdx.Co
 		if protocolVersion != "" {
 			componentName += "-" + protocolVersion
 		}
-		if suite := strings.TrimSpace(asset.Metadata["protocolCipherSuites"]); suite != "" {
+		// Code findings carry the raw suite expression here; only a file
+		// names a suite.
+		if suite := strings.TrimSpace(asset.Metadata["protocolCipherSuites"]); suite != "" && asset.Origin == entities.OriginFile {
 			protocolProperties.CipherSuites = &[]cdx.CipherSuite{{Name: suite}}
 			componentName = suite
 		}
