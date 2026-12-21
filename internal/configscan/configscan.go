@@ -27,6 +27,12 @@ const Language = "config"
 // Patterns are the files read; earlier patterns win, and source files are
 // never sniffed for PEM blocks: a key written in code is code.
 var Patterns = []configfile.Pattern{
+	// Certificates and keys first: one under nginx/ is still a certificate.
+	{Glob: "**/*.pem", Format: configfile.FormatPEM},
+	{Glob: "**/*.crt", Format: configfile.FormatPEM},
+	{Glob: "**/*.cer", Format: configfile.FormatPEM},
+	{Glob: "**/*.key", Format: configfile.FormatPEM},
+	{Glob: "**/*.der", Format: configfile.FormatDER},
 	{Glob: "**/openssl*.cnf", Format: configfile.FormatOpenSSL},
 	{Glob: "**/postgresql.conf", Format: configfile.FormatPostgreSQL},
 	{Glob: "**/postgresql.auto.conf", Format: configfile.FormatPostgreSQL},
@@ -43,11 +49,6 @@ var Patterns = []configfile.Pattern{
 	{Glob: "**/ssl.conf", Format: configfile.FormatApache},
 	// java.security is left out: its disabledAlgorithms lists what Java
 	// forbids, which read as assets would be crypto in use.
-	{Glob: "**/*.pem", Format: configfile.FormatPEM},
-	{Glob: "**/*.crt", Format: configfile.FormatPEM},
-	{Glob: "**/*.cer", Format: configfile.FormatPEM},
-	{Glob: "**/*.key", Format: configfile.FormatPEM},
-	{Glob: "**/*.der", Format: configfile.FormatDER},
 }
 
 var sourceExt = map[string]bool{".go": true, ".java": true, ".kt": true, ".scala": true, ".py": true, ".js": true,
@@ -59,8 +60,11 @@ func Scan(target string, skipPatterns []string) ([]entities.Finding, []configfil
 	// Site files often have no extension; other kinds of file kept beside
 	// them are not sites.
 	var patterns []configfile.Pattern
-	for _, ext := range []string{"json", "yaml", "yml", "md", "txt", "sh", "html", "js", "py", "xml", "csv", "log"} {
+	for _, ext := range []string{"json", "yaml", "yml", "md", "rst", "txt", "toml", "tmpl", "j2", "erb", "sh", "html", "js", "py", "xml", "csv", "log"} {
 		patterns = append(patterns, configfile.Pattern{Glob: "**/nginx/sites-*/*." + ext})
+	}
+	for _, name := range []string{"README*", "LICENSE*", "COPYING*", "NOTICE*", "CHANGELOG*", "AUTHORS*", "Makefile", "Dockerfile*"} {
+		patterns = append(patterns, configfile.Pattern{Glob: "**/nginx/sites-*/" + name})
 	}
 	patterns = append(patterns, Patterns...)
 	for _, ext := range sortedKeys(sourceExt) {
