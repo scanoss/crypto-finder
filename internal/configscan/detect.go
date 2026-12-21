@@ -62,11 +62,6 @@ func detect(group []configfile.Entry) []declared {
 		case "sslopensslconfcmd":
 			return confCommand("apache", key, v)
 		}
-	case configfile.FormatProperties:
-		switch key {
-		case "jdk.tls.disabledalgorithms", "jdk.certpath.disabledalgorithms":
-			return disabled("java", key, split(v, ","))
-		}
 	}
 	return nil
 }
@@ -173,22 +168,6 @@ func apacheProtocols(v string) []string {
 	return on
 }
 
-// disabled reports what java.security forbids: not crypto in use, so the
-// asset says so in disabledBy. Constraints such as "RSA keySize < 1024" keep
-// their algorithm name only.
-func disabled(product, key string, items []string) []declared {
-	var out []declared
-	for _, it := range items {
-		name := strings.Fields(it)[0]
-		if strings.HasPrefix(name, "include") {
-			continue
-		}
-		out = append(out, declared{rule: rule(product, key, "disabled"), message: "Algorithm disabled by configuration",
-			metadata: map[string]string{"assetType": "algorithm", "algorithmName": name, "configuredAs": "disabled", "constraint": it}})
-	}
-	return out
-}
-
 // detectObject reports a certificate (with its signature and public key) or a
 // private key.
 func detectObject(group []configfile.Entry) []declared {
@@ -208,7 +187,8 @@ func detectObject(group []configfile.Entry) []declared {
 			return nil
 		}
 		fp := get("fingerprintSHA256")
-		pub := map[string]string{"assetType": "related-crypto-material", "materialType": "public-key", "materialAlgorithm": get("publicKeyAlgorithm"), "algorithmName": get("publicKeyAlgorithm")}
+		pub := map[string]string{"assetType": "related-crypto-material", "materialType": "public-key", "materialAlgorithm": get("publicKeyAlgorithm"),
+			"algorithmName": get("publicKeyAlgorithm"), "publicKeyFingerprintSHA256": get("publicKeyFingerprintSHA256")}
 		if p := get("publicKeyParameters"); p != "" {
 			if isDigits(p) {
 				pub["materialSize"] = p
@@ -227,7 +207,8 @@ func detectObject(group []configfile.Entry) []declared {
 			{rule: "config.x509.public-key", message: "Certificate public key", identity: fp, entry: attr["publicKeyAlgorithm"], metadata: pub},
 		}
 	case "privateKey":
-		md := map[string]string{"assetType": "related-crypto-material", "materialType": "private-key", "materialAlgorithm": get("algorithm"), "algorithmName": get("algorithm")}
+		md := map[string]string{"assetType": "related-crypto-material", "materialType": "private-key", "materialAlgorithm": get("algorithm"),
+			"algorithmName": get("algorithm"), "publicKeyFingerprintSHA256": get("publicKeyFingerprintSHA256")}
 		if p := get("parameters"); p != "" {
 			if isDigits(p) {
 				md["materialSize"] = p

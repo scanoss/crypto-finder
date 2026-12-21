@@ -35,7 +35,8 @@ var Patterns = []configfile.Pattern{
 	{Glob: "**/httpd.conf", Format: configfile.FormatApache},
 	{Glob: "**/apache2.conf", Format: configfile.FormatApache},
 	{Glob: "**/ssl.conf", Format: configfile.FormatApache},
-	{Glob: "**/java.security", Format: configfile.FormatProperties},
+	// java.security is left out: its disabledAlgorithms lists what Java
+	// forbids, which read as assets would be crypto in use.
 	{Glob: "**/*.pem", Format: configfile.FormatPEM},
 	{Glob: "**/*.crt", Format: configfile.FormatPEM},
 	{Glob: "**/*.cer", Format: configfile.FormatPEM},

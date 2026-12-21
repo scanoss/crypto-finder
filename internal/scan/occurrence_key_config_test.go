@@ -1,0 +1,44 @@
+package scan
+
+import (
+	"testing"
+
+	"github.com/scanoss/reach/callgraph"
+
+	"github.com/scanoss/crypto-finder/internal/engine"
+	"github.com/scanoss/crypto-finder/internal/entities"
+)
+
+// A configuration entry keeps the key its detector gave it: three groups on
+// one line, or three assets of one binary certificate, must not share one.
+func TestOccurrenceKeysKeepConfigEntryKeys(t *testing.T) {
+	asset := func(line int, key string) entities.CryptographicAsset {
+		return entities.CryptographicAsset{StartLine: line, EndLine: line, Match: "Groups = a:b:c", Origin: entities.OriginFile,
+			OccurrenceKey: key, Rules: []entities.RuleInfo{{ID: "config.openssl.groups.group"}}, Metadata: map[string]string{"assetType": "algorithm"}}
+	}
+	report := &entities.InterimReport{Findings: []entities.Finding{
+		{FilePath: "openssl.cnf", Language: "config", CryptographicAssets: []entities.CryptographicAsset{asset(7, "cfg1:a"), asset(7, "cfg1:b"), asset(7, "cfg1:c")}},
+		{FilePath: "server.der", Language: "config", CryptographicAssets: []entities.CryptographicAsset{asset(0, "cfg1:d"), asset(0, "cfg1:e")}},
+	}}
+	AssignOccurrenceKeys(&engine.DepScanResult{Report: report, CallGraph: &callgraph.CallGraph{}})
+	var got []string
+	for _, f := range report.Findings {
+		for _, a := range f.CryptographicAssets {
+			got = append(got, a.OccurrenceKey)
+		}
+	}
+	if want := "cfg1:a cfg1:b cfg1:c cfg1:d cfg1:e"; join(got) != want {
+		t.Fatalf("keys %v, want %s", got, want)
+	}
+}
+
+func join(s []string) string {
+	out := ""
+	for i, x := range s {
+		if i > 0 {
+			out += " "
+		}
+		out += x
+	}
+	return out
+}
