@@ -120,9 +120,14 @@ func groups(product, key string, list []string) []declared {
 	var out []declared
 	for _, n := range enabled {
 		md := map[string]string{"assetType": "algorithm", "algorithmPrimitive": "key-agree", "algorithmName": n}
+		f, ok := pqcdataset.ResolveTLSGroup(n)
+		if ok && !strings.EqualFold(f.Name, n) {
+			// A group names a curve; its family says the curve exchanges keys.
+			md["algorithmFamily"] = f.Name
+		}
 		// A classical group listed beside an enabled hybrid is the fallback
 		// for peers without post-quantum support.
-		if f, ok := pqcdataset.ResolveTLSGroup(n); hybrid && (!ok || f.PQCStatus != pqcdataset.Hybrid) {
+		if hybrid && (!ok || f.PQCStatus != pqcdataset.Hybrid) {
 			md["hybridOffered"] = "true"
 		}
 		out = append(out, declared{rule: rule(product, key, whatGroup), message: "TLS key exchange group declared in configuration",

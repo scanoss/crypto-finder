@@ -48,6 +48,24 @@ func TestHybridOfferedMarksTheClassicalFallback(t *testing.T) {
 	}
 }
 
+// A group names a curve; its family tells the dataset it exchanges keys.
+func TestGroupsCarryTheirFamily(t *testing.T) {
+	got := map[string]string{}
+	for _, a := range scanAssets(t, map[string]string{
+		"openssl.cnf": "[s]\nGroups = X25519MLKEM768:X25519:ffdhe2048:brainpoolP999\n",
+	}) {
+		for _, x := range a {
+			got[x.Metadata["algorithmName"]] = x.Metadata["algorithmFamily"]
+		}
+	}
+	want := map[string]string{"X25519MLKEM768": "", "X25519": "ECDH", "ffdhe2048": "DH", "brainpoolP999": ""}
+	for name, w := range want {
+		if got[name] != w {
+			t.Errorf("%s: algorithmFamily %q, want %q", name, got[name], w)
+		}
+	}
+}
+
 // A root CA reports the certificate and its key, not its own signature.
 func TestRootCAHasNoSignatureFinding(t *testing.T) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
