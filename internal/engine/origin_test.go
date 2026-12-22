@@ -1,0 +1,81 @@
+// Copyright (C) 2026 SCANOSS.COM
+// SPDX-License-Identifier: MIT
+
+package engine
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"github.com/scanoss/crypto-finder/internal/entities"
+	"github.com/scanoss/crypto-finder/internal/rules"
+	"github.com/scanoss/crypto-finder/internal/scanner"
+)
+
+// A new origin needs its own flag: a run without flags reports code only, every
+// code asset keeps its lines, and turning a flag on leaves code findings alone.
+func TestNewOriginsNeedAFlag(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"deploy/nginx/nginx.conf": "http { server { ssl_protocols TLSv1.2; ssl_ecdh_curve X25519; } }\n",
+		"deploy/openssl.cnf":      "[system_default_sect]\nMinProtocol = TLSv1.2\nGroups = X25519MLKEM768:X25519\n",
+		"main.go":                 "package main\n",
+	} {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code := &mockScanner{scanFunc: func(_ context.Context, _ string, _ []string, tool entities.ToolInfo) (*entities.InterimReport, error) {
+		return &entities.InterimReport{Tool: tool, Findings: []entities.Finding{{FilePath: "main.go", Language: "go",
+			CryptographicAssets: []entities.CryptographicAsset{{StartLine: 3, EndLine: 3, Match: "md5.New()",
+				Rules: []entities.RuleInfo{{ID: "go.crypto.md5"}}, Metadata: map[string]string{"algorithmName": "MD5"}}}}}}, nil
+	}}
+	scan := func(configFiles bool) *entities.InterimReport {
+		registry := scanner.NewRegistry()
+		registry.Register("test-scanner", code)
+		o := NewOrchestrator(&mockDetector{}, rules.NewManager(&mockRuleSource{}), registry)
+		report, err := o.Scan(context.Background(), ScanOptions{Target: dir, ScannerName: "test-scanner", LanguageHint: []string{"go"}, ConfigFiles: configFiles})
+		if err != nil {
+			t.Fatal(err)
+		}
+		EnsureFindingSources(report)
+		return report
+	}
+	byOrigin := func(r *entities.InterimReport, origin string) []entities.CryptographicAsset {
+		var out []entities.CryptographicAsset
+		for _, f := range r.Findings {
+			for _, a := range f.CryptographicAssets {
+				if a.Origin == origin {
+					out = append(out, a)
+				}
+			}
+		}
+		return out
+	}
+
+	plain := scan(false)
+	for _, f := range plain.Findings {
+		for _, a := range f.CryptographicAssets {
+			if a.Origin != entities.OriginCode {
+				t.Errorf("%s: origin %q without a flag", f.FilePath, a.Origin)
+			}
+			if a.StartLine < 1 || a.EndLine < a.StartLine {
+				t.Errorf("%s: code asset at lines %d-%d", f.FilePath, a.StartLine, a.EndLine)
+			}
+		}
+	}
+	withFiles := scan(true)
+	if len(byOrigin(withFiles, entities.OriginFile)) == 0 {
+		t.Fatal("the flag reports no file asset: the check above proves nothing")
+	}
+	if !reflect.DeepEqual(byOrigin(plain, entities.OriginCode), byOrigin(withFiles, entities.OriginCode)) {
+		t.Error("the flag changed code findings")
+	}
+}

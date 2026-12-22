@@ -191,7 +191,7 @@ func TestConfigDirectories(t *testing.T) {
 		"etc/vsftpd.conf":                "ssl_enable=YES\nssl_ciphers=HIGH\n",
 		"etc/proftpd/tls.conf":           "TLSProtocol TLSv1.2\nTLSCipherSuite HIGH\n",
 		// Samples and test data are not deployed.
-		"examples/nginx/nginx.conf":   "server { ssl_protocols TLSv1; }\n",
+		"examples/nginx/nginx.conf":    "server { ssl_protocols TLSv1; }\n",
 		"pkg/tls/testdata/openssl.cnf": "[s]\nMinProtocol = TLSv1\n",
 	}
 	got := map[string]bool{}

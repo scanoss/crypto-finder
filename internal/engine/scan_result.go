@@ -192,6 +192,10 @@ func EnsureFindingSources(report *entities.InterimReport) {
 			if finding.CryptographicAssets[j].Source == "" {
 				finding.CryptographicAssets[j].Source = findingSourceDirect
 			}
+			// Only a reader of files sets an origin; everything else is code.
+			if finding.CryptographicAssets[j].Origin == "" {
+				finding.CryptographicAssets[j].Origin = entities.OriginCode
+			}
 		}
 	}
 }

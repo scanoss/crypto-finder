@@ -19,6 +19,9 @@ package entities
 
 import "github.com/scanoss/reach/cryptoreach/schema"
 
+// OriginCode marks an asset found in source code.
+const OriginCode = schema.OriginCode
+
 // OriginFile marks an asset read from a configuration file, certificate or key.
 const OriginFile = schema.OriginFile
 

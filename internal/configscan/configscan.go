@@ -71,12 +71,15 @@ var sourceExt = map[string]bool{".go": true, ".java": true, ".kt": true, ".scala
 	".mjs": true, ".cjs": true, ".ts": true, ".tsx": true, ".jsx": true, ".rs": true, ".rb": true, ".c": true,
 	".h": true, ".cc": true, ".cpp": true, ".hpp": true, ".cs": true, ".php": true, ".swift": true, ".m": true}
 
-// Scan reads target and returns one finding per file that declares crypto.
-func Scan(target string, skipPatterns []string) ([]entities.Finding, []configfile.Warning, error) {
-	// Site files often have no extension; other kinds of file kept beside
-	// them are not sites.
+// anyTextFile finds a PEM block in a file no other pattern names.
+var anyTextFile = configfile.Pattern{Glob: "**", Format: configfile.FormatPEM, Sniff: "-----BEGIN "}
+
+// scanPatterns is every pattern Scan applies, in order.
+func scanPatterns() []configfile.Pattern {
 	// Sample and test files are not what a deployment uses.
 	patterns := []configfile.Pattern{{Glob: "**/examples/**"}, {Glob: "**/testdata/**"}}
+	// Site files often have no extension; other kinds of file kept beside
+	// them are not sites.
 	for _, ext := range []string{"json", "yaml", "yml", "md", "rst", "txt", "toml", "tmpl", "j2", "erb", "sh", "html", "js", "py", "xml", "csv", "log"} {
 		patterns = append(patterns, configfile.Pattern{Glob: "**/nginx/sites-*/*." + ext})
 	}
@@ -90,8 +93,27 @@ func Scan(target string, skipPatterns []string) ([]entities.Finding, []configfil
 	for _, ext := range sortedKeys(sourceExt) {
 		patterns = append(patterns, configfile.Pattern{Glob: "**/*" + ext})
 	}
-	// Any other text file holding a PEM block.
-	patterns = append(patterns, configfile.Pattern{Glob: "**", Format: configfile.FormatPEM, Sniff: "-----BEGIN "})
+	return append(patterns, anyTextFile)
+}
+
+// MayRead reports whether Scan may read the file at rel (slash-separated,
+// relative to the scan target) judging by its path alone. A file only the
+// PEM search of any text file finds is not one: no name tells it apart.
+func MayRead(rel string) bool {
+	for _, p := range scanPatterns() {
+		if p == anyTextFile {
+			return false
+		}
+		if configfile.MatchGlob(p.Glob, rel) {
+			return p.Format != ""
+		}
+	}
+	return false
+}
+
+// Scan reads target and returns one finding per file that declares crypto.
+func Scan(target string, skipPatterns []string) ([]entities.Finding, []configfile.Warning, error) {
+	patterns := scanPatterns()
 	opts := configfile.Options{Patterns: patterns, Skip: skip.NewMatcher(skipPatterns, false)}
 	entries, warnings, err := configfile.Scan(target, opts)
 	if err != nil {

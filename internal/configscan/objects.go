@@ -41,17 +41,23 @@ func detectObject(group []configfile.Entry) []declared {
 		if get("selfSigned") == "true" && size != "" {
 			sig["keyLength"] = size
 		}
-		return []declared{
-			{rule: RuleX509Certificate, message: "X.509 certificate", identity: fp, metadata: map[string]string{
-				"assetType": "certificate", "certificateFormat": "X.509", "certificateType": "x509",
-				"certificateSerialNumber": get("serialNumber"), "subject": get("subject"), "issuer": get("issuer"),
-				"notValidBefore": get("notBefore"), "notValidAfter": get("notAfter"), "fingerprintSHA256": fp,
-				"signatureAlgorithmName": sigName}},
-			{rule: RuleX509Signature, message: "Certificate signature algorithm", identity: fp,
-				entry: named(group[0], "signatureAlgorithm", sigName), metadata: sig},
-			{rule: RuleX509PublicKey, message: "Certificate public key", identity: fp,
-				entry: named(group[0], "publicKeyAlgorithm", pubName), metadata: pub},
+		cert := map[string]string{
+			"assetType": "certificate", "certificateFormat": "X.509", "certificateType": "x509",
+			"certificateSerialNumber": get("serialNumber"), "subject": get("subject"), "issuer": get("issuer"),
+			"notValidBefore": get("notBefore"), "notValidAfter": get("notAfter"), "fingerprintSHA256": fp,
+			"signatureAlgorithmName": sigName}
+		if ca := get("basicConstraintsCA"); ca != "" {
+			cert["basicConstraintsCA"] = ca
 		}
+		out := []declared{{rule: RuleX509Certificate, message: "X.509 certificate", identity: fp, metadata: cert}}
+		// A root is trusted as it is, not through its own signature: nothing
+		// to migrate there.
+		if !(get("basicConstraintsCA") == "true" && get("subject") == get("issuer")) {
+			out = append(out, declared{rule: RuleX509Signature, message: "Certificate signature algorithm", identity: fp,
+				entry: named(group[0], "signatureAlgorithm", sigName), metadata: sig})
+		}
+		return append(out, declared{rule: RuleX509PublicKey, message: "Certificate public key", identity: fp,
+			entry: named(group[0], "publicKeyAlgorithm", pubName), metadata: pub})
 	case configfile.SectionPrivateKey:
 		algOID := get("algorithmOID")
 		alg := oidName(algOID)

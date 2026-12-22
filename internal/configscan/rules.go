@@ -19,10 +19,10 @@ type ruleKey struct{ product, key, what string }
 
 // What a setting declares.
 const (
-	whatGroup         = "group"
-	whatProtocol      = "protocol"
-	whatCipherSuite   = "cipher-suite"
-	whatSignature     = "signature"
+	whatGroup       = "group"
+	whatProtocol    = "protocol"
+	whatCipherSuite = "cipher-suite"
+	whatSignature   = "signature"
 )
 
 var settingRules = map[ruleKey]string{

@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	pqcdataset "github.com/scanoss/crypto-pqc-dataset"
 	"github.com/scanoss/reach/configfile"
 )
 
@@ -88,14 +89,28 @@ var name = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]*$`)
 // a keyword (DEFAULT) or nginx's auto names nothing in use.
 func groups(product, key string, list []string) []declared {
 	var out []declared
+	hybrid := false
+	for _, item := range list {
+		for _, n := range strings.Split(item, "/") {
+			if f, ok := pqcdataset.ResolveTLSGroup(strings.TrimLeft(strings.TrimSpace(n), "?*")); ok && f.PQCStatus == pqcdataset.Hybrid {
+				hybrid = true
+			}
+		}
+	}
 	for _, item := range list {
 		for _, n := range strings.Split(item, "/") {
 			n = strings.TrimLeft(strings.TrimSpace(n), "?*")
 			if !name.MatchString(n) || strings.EqualFold(n, "auto") || strings.ToUpper(n) == n && !strings.ContainsAny(n, "0123456789") {
 				continue
 			}
+			md := map[string]string{"assetType": "algorithm", "algorithmPrimitive": "key-agree", "algorithmName": n}
+			// A classical group listed beside a hybrid is the fallback for
+			// peers without post-quantum support.
+			if f, ok := pqcdataset.ResolveTLSGroup(n); hybrid && (!ok || f.PQCStatus != pqcdataset.Hybrid) {
+				md["hybridOffered"] = "true"
+			}
 			out = append(out, declared{rule: rule(product, key, whatGroup), message: "TLS key exchange group declared in configuration",
-				metadata: map[string]string{"assetType": "algorithm", "algorithmPrimitive": "key-agree", "algorithmName": n}})
+				metadata: md})
 		}
 	}
 	return out
