@@ -101,7 +101,7 @@ void exportModel(gradle) {
     Map<String, String> runtimeVersions = [:]
 
     Closure walkSelected
-    walkSelected = { selected, String parentKey, Project contextProject ->
+    walkSelected = { selected, String parentKey, Project contextProject, Project resolvingProject ->
         def componentId = selected.id
         Map childRef = null
         String childKey = null
@@ -122,9 +122,15 @@ void exportModel(gradle) {
                     version: childRef.version,
                     binaryPath: '',
                     sourceArchivePath: '',
-                    sourceProjectPath: contextProject.path,
+                    sourceProjectPaths: new LinkedHashSet<String>(),
                 ]
             }
+            // Prefer the project whose classpath resolved this module (and
+            // therefore declares the repositories that can fetch its sources
+            // JAR), not a repository-less BOM/platform project traversed on
+            // the way to it.
+            dependenciesByKey[childKey].sourceProjectPaths.add(resolvingProject.path)
+            dependenciesByKey[childKey].sourceProjectPaths.add(contextProject.path)
         } else if (componentId instanceof ProjectComponentIdentifier) {
             def targetProject = projectByPath[componentId.projectPath]
             if (targetProject == null) {
@@ -144,7 +150,7 @@ void exportModel(gradle) {
 
         selected.dependencies.each { dep ->
             if (dep instanceof ResolvedDependencyResult) {
-                walkSelected(dep.selected, childKey, childProject)
+                walkSelected(dep.selected, childKey, childProject, resolvingProject)
             }
         }
     }
@@ -168,7 +174,7 @@ void exportModel(gradle) {
 
             classpath.incoming.resolutionResult.root.dependencies.each { dep ->
                 if (dep instanceof ResolvedDependencyResult) {
-                    walkSelected(dep.selected, projectRootKey, project)
+                    walkSelected(dep.selected, projectRootKey, project, project)
                 }
             }
             if (classpathName == 'runtimeClasspath') {
@@ -194,11 +200,25 @@ void exportModel(gradle) {
         }
     }
 
+    def repoProjects = root.allprojects.findAll { !it.repositories.isEmpty() }
     dependenciesByKey.values().each { dep ->
-        def sourceProject = projectByPath[dep.sourceProjectPath] ?: root
-        def sourceJar = resolveSourceJar(sourceProject, dep.module, dep.version)
+        File sourceJar = null
+        Set<String> tried = new LinkedHashSet<>()
+        def tryProject = { Project candidate ->
+            if (sourceJar != null || candidate == null || candidate.repositories.isEmpty() || !tried.add(candidate.path)) {
+                return
+            }
+            sourceJar = resolveSourceJar(candidate, dep.module, dep.version)
+        }
+        dep.sourceProjectPaths.each { path ->
+            tryProject(projectByPath[path])
+        }
+        tryProject(root)
+        repoProjects.each { candidate ->
+            tryProject(candidate)
+        }
         dep.sourceArchivePath = sourceJar != null ? sourceJar.absolutePath : ''
-        dep.remove('sourceProjectPath')
+        dep.remove('sourceProjectPaths')
     }
 
     def payload = [

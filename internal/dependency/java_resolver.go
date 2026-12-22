@@ -158,6 +158,9 @@ func fileExists(path string) bool {
 // an offline Maven fetches nothing). It returns an error naming the
 // dependency when there is none.
 func (r *JavaResolver) SourcesJAR(ctx context.Context, dep Dependency) (string, error) {
+	if dep.SourceArchivePath != "" && fileExists(dep.SourceArchivePath) {
+		return dep.SourceArchivePath, nil
+	}
 	if found := siblingSourcesJAR(dep.CompiledArtifactPath); found != "" {
 		return found, nil
 	}

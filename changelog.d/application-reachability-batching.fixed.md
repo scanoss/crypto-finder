@@ -1,0 +1,1 @@
+- Compact and batch large `--scan-dependencies` API requests so projects with large call-site graphs no longer fail with HTTP 413.

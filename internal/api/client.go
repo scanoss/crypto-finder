@@ -82,6 +82,11 @@ type Client struct {
 	// allowHTTP lets the client talk plain HTTP to a remote host. Without
 	// it, only https and loopback http are used (see CheckBaseURL).
 	allowHTTP bool
+	// maxApplicationRequestBytes and maxApplicationCallSites override the
+	// default per-request caps for /v3/cryptography/reachability/application
+	// when positive (used by tests).
+	maxApplicationRequestBytes int
+	maxApplicationCallSites    int
 }
 
 // Option configures a Client.
