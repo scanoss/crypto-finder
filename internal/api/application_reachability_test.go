@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/scanoss/reach/graphfrag"
@@ -162,5 +163,388 @@ func TestApplicationReachability_NonOKIsAnError(t *testing.T) {
 	client := serveComponent(t, http.StatusUnauthorized, `{"error":"no"}`, nil)
 	if _, err := client.ApplicationReachability(context.Background(), &ApplicationReachabilityRequest{SchemaVersion: "1"}); err == nil {
 		t.Fatal("ApplicationReachability on 401: no error")
+	}
+}
+
+func TestApplicationWireRequest_SlimsAndRoundTripsWithoutMutation(t *testing.T) {
+	origLoc := &graphfrag.GraphFragmentSourceLoc{FilePath: "cmd/app/main.go", Line: 12}
+	origEntry := &graphfrag.GraphFragmentCallSite{
+		Line: 12,
+		Parameters: []graphfrag.GraphFragmentParameter{{
+			ParameterIndex: 0,
+			ResolvedValue:  "SHA-256",
+			SourceNodes: []graphfrag.GraphFragmentSourceNode{{
+				Type:     "VALUE",
+				Value:    "SHA-256",
+				Location: origLoc,
+			}},
+		}},
+	}
+	req := &ApplicationReachabilityRequest{
+		SchemaVersion: ApplicationReachabilitySchemaVersion,
+		Dependencies: []ApplicationDependency{
+			{Purl: "pkg:golang/example.com/dep", Version: "v1.0.0", Direct: true},
+		},
+		CallSites: &graphfrag.GraphFragmentExport{
+			SchemaVersion: graphfrag.SchemaVersion,
+			ScanMetadata:  graphfrag.GraphFragmentScanMetadata{Ecosystem: "go"},
+			Functions: []graphfrag.GraphFragmentFunction{
+				{
+					Key:                "example.com/app.(*Svc).Run",
+					FunctionName:       "example.com/app.*Svc.Run",
+					CanonicalSignature: "example.com/app.*Svc.Run()",
+					ErasedSignature:    "example.com/app.*Svc.Run()",
+					Package:            "example.com/app",
+					Type:               "*Svc",
+					Name:               "Run",
+					FilePath:           "cmd/app/main.go",
+					DisplaySymbol:      "example.com/app.*Svc.Run",
+					ParameterNames:     []string{"ctx"},
+					ReturnSources:      []graphfrag.GraphFragmentRawSource{{Type: "VALUE", Value: "nil"}},
+				},
+				{
+					Key:      "example.com/app.onlySync",
+					FilePath: "cmd/app/sync.go",
+				},
+			},
+			ExternalCalls: []graphfrag.GraphFragmentExternal{
+				{
+					CallerKey:          "example.com/app.(*Svc).Run",
+					TargetKey:          "example.com/dep.(*Client).Sign",
+					TargetFunctionName: "example.com/dep.*Client.Sign",
+					Resolution:         string(graphfrag.ResolutionExact),
+					Line:               12,
+					EntryCall:          origEntry,
+				},
+				{
+					// Duplicate site (expanded dispatch) shares entry_call on wire.
+					CallerKey:          "example.com/app.(*Svc).Run",
+					TargetKey:          "example.com/dep.(*AltClient).Sign",
+					TargetFunctionName: "example.com/dep.*AltClient.Sign",
+					Resolution:         string(graphfrag.ResolutionExact),
+					Line:               12,
+					EntryCall:          origEntry,
+				},
+				{
+					CallerKey:          "example.com/app.onlySync",
+					TargetKey:          "sync.(*Mutex).Lock",
+					TargetFunctionName: "sync.*Mutex.Lock",
+					Resolution:         string(graphfrag.ResolutionExact),
+					Line:               20,
+					EntryCall:          &graphfrag.GraphFragmentCallSite{Line: 20},
+				},
+				{
+					// Stdlib callback call must be kept.
+					CallerKey:  "example.com/app.(*Svc).Run",
+					TargetKey:  "fmt.Sprintf",
+					Resolution: string(graphfrag.ResolutionExact),
+					Line:       15,
+					EntryCall:  &graphfrag.GraphFragmentCallSite{Line: 15},
+				},
+			},
+		},
+	}
+
+	wire := applicationWireRequest(req)
+	// Caller's graph must not be mutated.
+	if origLoc.FilePath != "cmd/app/main.go" || len(req.CallSites.Functions[0].ReturnSources) != 1 || len(req.CallSites.ExternalCalls) != 4 {
+		t.Fatalf("applicationWireRequest mutated input request")
+	}
+	if len(wire.CallSites.ExternalCalls) != 4 {
+		t.Fatalf("external calls = %d, want 4 (lossless projection keeps all calls)", len(wire.CallSites.ExternalCalls))
+	}
+	if len(wire.CallSites.Functions) != 2 {
+		t.Fatalf("functions = %d, want 2", len(wire.CallSites.Functions))
+	}
+	if wire.CallSites.ExternalCalls[2].EntryCall != nil || wire.CallSites.ExternalCalls[3].EntryCall != nil {
+		t.Fatalf("expected parameterless entry_call envelopes to be omitted on wire")
+	}
+	if !wire.CallSites.ScanMetadata.DerivedFunctionNames || !wire.CallSites.ScanMetadata.DerivedTargetNames ||
+		!wire.CallSites.ScanMetadata.ImplicitSourceFiles || !wire.CallSites.ScanMetadata.SharedEntryCalls {
+		t.Fatalf("expected lossless elision flags set, got %+v", wire.CallSites.ScanMetadata)
+	}
+
+	// JSON round-trip + RestoreElided must recover names, file paths and shared entry_call.
+	data, err := json.Marshal(wire.CallSites)
+	if err != nil {
+		t.Fatalf("marshal wire call_sites: %v", err)
+	}
+	var decoded graphfrag.GraphFragmentExport
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("unmarshal wire call_sites: %v", err)
+	}
+	decoded.RestoreElided()
+	if decoded.Functions[0].FunctionName != "example.com/app.*Svc.Run" || decoded.Functions[0].DisplaySymbol != "example.com/app.*Svc.Run" {
+		t.Fatalf("restored function names = %+v", decoded.Functions[0])
+	}
+	if decoded.ExternalCalls[1].EntryCall == nil || len(decoded.ExternalCalls[1].EntryCall.Parameters) != 1 ||
+		decoded.ExternalCalls[1].EntryCall.Parameters[0].SourceNodes[0].Location.FilePath != "cmd/app/main.go" {
+		t.Fatalf("restored shared entry_call = %+v", decoded.ExternalCalls[1].EntryCall)
+	}
+}
+
+func TestApplicationReachability_SplitsOn413AndMergesVerdicts(t *testing.T) {
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		var req ApplicationReachabilityRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		// Reject any batch with more than 1 call with HTTP 413 to exercise reactive splitting.
+		if len(req.CallSites.ExternalCalls) > 1 {
+			http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		caller := req.CallSites.ExternalCalls[0].CallerKey
+		verdict := "unreachable"
+		chains := ""
+		if caller == "app.callsMD5" {
+			verdict = "reachable"
+			chains = `, "call_chains": [[{"function_key": "app.callsMD5"}]]`
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"schema_version": "1",
+			"info_code": "READY",
+			"dependencies": [{
+				"purl": "pkg:golang/example.com/dep",
+				"version": "v1.0.0",
+				"direct": true,
+				"info_code": "READY",
+				"findings": [{
+					"file_path": "example.com/dep@v1.0.0/hash.go",
+					"language": "go",
+					"cryptographic_assets": [{
+						"finding_id": "f1",
+						"start_line": 10,
+						"end_line": 10,
+						"match": "md5.New()",
+						"rules": [{"id": "go.md5"}],
+						"reachability": "` + verdict + `"` + chains + `
+					}]
+				}]
+			}]
+		}`))
+	}))
+	defer srv.Close()
+
+	client := NewClientWithHTTPClient(srv.URL, "test-key", srv.Client(), WithAllowHTTP(true))
+	req := &ApplicationReachabilityRequest{
+		SchemaVersion: ApplicationReachabilitySchemaVersion,
+		Dependencies:  []ApplicationDependency{{Purl: "pkg:golang/example.com/dep", Version: "v1.0.0", Direct: true}},
+		CallSites: &graphfrag.GraphFragmentExport{
+			SchemaVersion: graphfrag.SchemaVersion,
+			Functions: []graphfrag.GraphFragmentFunction{
+				{Key: "app.other"},
+				{Key: "app.callsMD5"},
+			},
+			ExternalCalls: []graphfrag.GraphFragmentExternal{
+				{CallerKey: "app.other", TargetKey: "example.com/dep.Other", Resolution: string(graphfrag.ResolutionExact)},
+				{CallerKey: "app.callsMD5", TargetKey: "example.com/dep.Hash", Resolution: string(graphfrag.ResolutionExact)},
+			},
+		},
+	}
+
+	answer, err := client.ApplicationReachability(context.Background(), req)
+	if err != nil {
+		t.Fatalf("ApplicationReachability: %v", err)
+	}
+	if requests != 3 { // 1 rejected with 413 + 2 split batches
+		t.Errorf("requests = %d, want 3", requests)
+	}
+	if answer.Summary.Reachable != 1 || answer.Summary.Unreachable != 0 {
+		t.Fatalf("merged summary = %+v, want 1 reachable", answer.Summary)
+	}
+	asset := answer.Dependencies[0].Findings[0].CryptographicAssets[0]
+	if asset.Reachability != "reachable" || len(asset.CallChains) == 0 {
+		t.Fatalf("merged asset = %+v, want reachable with call_chains", asset)
+	}
+}
+
+func TestApplicationReachability_ProactiveSplitOverByteBudget(t *testing.T) {
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(readyApplicationResponse))
+	}))
+	defer srv.Close()
+
+	client := NewClientWithHTTPClient(srv.URL, "test-key", srv.Client(), WithAllowHTTP(true))
+	client.maxApplicationRequestBytes = 400 // tiny budget forces proactive batching
+	req := &ApplicationReachabilityRequest{
+		SchemaVersion: ApplicationReachabilitySchemaVersion,
+		Dependencies:  []ApplicationDependency{{Purl: "pkg:maven/commons-codec/commons-codec", Version: "1.17.0", Direct: true}},
+		CallSites: &graphfrag.GraphFragmentExport{
+			SchemaVersion: graphfrag.SchemaVersion,
+			Functions: []graphfrag.GraphFragmentFunction{
+				{Key: "app.a"},
+				{Key: "app.b"},
+				{Key: "app.c"},
+			},
+			ExternalCalls: []graphfrag.GraphFragmentExternal{
+				{CallerKey: "app.a", TargetKey: "org.apache.commons.codec.digest.DigestUtils.md5#1", Resolution: string(graphfrag.ResolutionExact)},
+				{CallerKey: "app.b", TargetKey: "org.apache.commons.codec.digest.DigestUtils.sha1#1", Resolution: string(graphfrag.ResolutionExact)},
+				{CallerKey: "app.c", TargetKey: "org.apache.commons.codec.digest.DigestUtils.sha256#1", Resolution: string(graphfrag.ResolutionExact)},
+			},
+		},
+	}
+
+	answer, err := client.ApplicationReachability(context.Background(), req)
+	if err != nil {
+		t.Fatalf("ApplicationReachability: %v", err)
+	}
+	if requests < 2 {
+		t.Errorf("requests = %d, want >= 2 proactive batches", requests)
+	}
+	if answer.Summary.Reachable != 1 || answer.Summary.Unknown != 1 {
+		t.Errorf("summary = %+v, want 1 reachable / 1 unknown", answer.Summary)
+	}
+}
+
+func TestApplicationReachability_FailsFastWhenFixedOverheadExceedsLimit(t *testing.T) {
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+		http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
+	}))
+	defer srv.Close()
+
+	// Many dependencies dominate payload size; call sites are tiny.
+	deps := make([]ApplicationDependency, 40)
+	for i := range deps {
+		deps[i] = ApplicationDependency{
+			Purl:    "pkg:golang/example.com/very-long-dependency-module-name-" + string(rune('a'+i%26)) + "/" + string(rune('a'+(i/26)%26)),
+			Version: "v1.2.3",
+			Direct:  true,
+		}
+	}
+	client := NewClientWithHTTPClient(srv.URL, "test-key", srv.Client(), WithAllowHTTP(true))
+	req := &ApplicationReachabilityRequest{
+		SchemaVersion: ApplicationReachabilitySchemaVersion,
+		Dependencies:  deps,
+		CallSites: &graphfrag.GraphFragmentExport{
+			SchemaVersion: graphfrag.SchemaVersion,
+			ExternalCalls: []graphfrag.GraphFragmentExternal{
+				{CallerKey: "a", TargetKey: "b", Resolution: string(graphfrag.ResolutionExact)},
+				{CallerKey: "c", TargetKey: "d", Resolution: string(graphfrag.ResolutionExact)},
+			},
+		},
+	}
+
+	if _, err := client.ApplicationReachability(context.Background(), req); err == nil {
+		t.Fatal("expected HTTP 413 error")
+	}
+	if requests != 1 {
+		t.Errorf("requests = %d, want 1 (should fail fast without splitting when fixed overhead dominates)", requests)
+	}
+}
+
+func TestApplicationReachability_MixedBatchInfoCodePreservesNonReady(t *testing.T) {
+	batch := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		batch++
+		w.Header().Set("Content-Type", "application/json")
+		if batch == 1 {
+			_, _ = w.Write([]byte(`{
+				"schema_version": "1",
+				"info_code": "PROCESSING",
+				"info_message": "still mining",
+				"dependencies": [{
+					"purl": "pkg:golang/example.com/dep",
+					"version": "v1.0.0",
+					"direct": true,
+					"info_code": "PROCESSING",
+					"info_message": "still mining"
+				}]
+			}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{
+			"schema_version": "1",
+			"info_code": "READY",
+			"dependencies": [{
+				"purl": "pkg:golang/example.com/dep",
+				"version": "v1.0.0",
+				"direct": true,
+				"info_code": "READY",
+				"findings": [{
+					"file_path": "example.com/dep@v1.0.0/hash.go",
+					"language": "go",
+					"cryptographic_assets": [{
+						"finding_id": "f1",
+						"start_line": 10,
+						"end_line": 10,
+						"match": "md5.New()",
+						"rules": [{"id": "go.md5"}],
+						"reachability": "unreachable"
+					}]
+				}]
+			}]
+		}`))
+	}))
+	defer srv.Close()
+
+	client := NewClientWithHTTPClient(srv.URL, "test-key", srv.Client(), WithAllowHTTP(true))
+	client.maxApplicationRequestBytes = 400
+	req := &ApplicationReachabilityRequest{
+		SchemaVersion: ApplicationReachabilitySchemaVersion,
+		Dependencies:  []ApplicationDependency{{Purl: "pkg:golang/example.com/dep", Version: "v1.0.0", Direct: true}},
+		CallSites: &graphfrag.GraphFragmentExport{
+			SchemaVersion: graphfrag.SchemaVersion,
+			Functions: []graphfrag.GraphFragmentFunction{
+				{Key: "app.veryLongCallerNameOneForBatchSplit"},
+				{Key: "app.veryLongCallerNameTwoForBatchSplit"},
+			},
+			ExternalCalls: []graphfrag.GraphFragmentExternal{
+				{CallerKey: "app.veryLongCallerNameOneForBatchSplit", TargetKey: "example.com/dep.FirstLongFunctionName", Resolution: string(graphfrag.ResolutionExact)},
+				{CallerKey: "app.veryLongCallerNameTwoForBatchSplit", TargetKey: "example.com/dep.SecondLongFunctionName", Resolution: string(graphfrag.ResolutionExact)},
+			},
+		},
+	}
+
+	answer, err := client.ApplicationReachability(context.Background(), req)
+	if err != nil {
+		t.Fatalf("ApplicationReachability: %v", err)
+	}
+	if answer.InfoCode != "PROCESSING" {
+		t.Errorf("merged envelope InfoCode = %q, want PROCESSING", answer.InfoCode)
+	}
+	if len(answer.Dependencies) != 1 || answer.Dependencies[0].InfoCode != "PROCESSING" {
+		t.Fatalf("merged dependency InfoCode = %+v, want PROCESSING", answer.Dependencies)
+	}
+}
+
+func TestMergeApplicationReachabilityAnswers_UnreachableInEveryBatch(t *testing.T) {
+	for _, tc := range []struct{ purl, want, reason string }{
+		{"pkg:pypi/pyjwt", graphfrag.ReachabilityUnknown, "search_capped"},
+		{"pkg:npm/jsonwebtoken", graphfrag.ReachabilityUnknown, "search_capped"},
+		{"pkg:golang/golang.org/x/crypto", graphfrag.ReachabilityUnreachable, ""},
+		{"pkg:maven/a/a", graphfrag.ReachabilityUnreachable, ""},
+	} {
+		t.Run(tc.purl, func(t *testing.T) {
+			batch := func() *ApplicationReachability {
+				return &ApplicationReachability{InfoCode: componentReady, Dependencies: []ApplicationDependencyAnswer{{
+					Purl: tc.purl, Version: "1", InfoCode: componentReady,
+					Findings: []ApplicationFinding{{FilePath: "a", CryptographicAssets: []ApplicationAsset{
+						{Reachability: graphfrag.ReachabilityUnreachable},
+					}}},
+				}}}
+			}
+			merged := mergeApplicationReachabilityAnswers([]*ApplicationReachability{batch(), batch()})
+			got := merged.Dependencies[0].Findings[0].CryptographicAssets[0]
+			if got.Reachability != tc.want || got.ReachabilityReason != tc.reason {
+				t.Errorf("verdict = %s (%q), want %s (%q)", got.Reachability, got.ReachabilityReason, tc.want, tc.reason)
+			}
+			unknown := 0
+			if tc.want == graphfrag.ReachabilityUnknown {
+				unknown = 1
+			}
+			if merged.Summary.Unknown != unknown || merged.Summary.Unreachable != 1-unknown {
+				t.Errorf("summary = %+v", merged.Summary)
+			}
+		})
 	}
 }

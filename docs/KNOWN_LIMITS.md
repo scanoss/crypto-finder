@@ -54,6 +54,7 @@ The reasons the export gives:
 | `unresolved_dispatch` | Every route to the finding crosses a call resolved by name only (no receiver type) |
 | `ambiguous_dispatch` | The project reaches the finding only through an interface call with several implementations in the closure |
 | `dependency_without_graph` | Every dependency path to the finding crosses a dependency with no graph |
+| `search_capped` | The search stopped at a limit before it could decide, or a Python or Node project was sent to the API in several requests and none of them reaches the finding |
 
 The stitch is fail-closed: it does not follow a call resolved by name only,
 so an uncertain route yields `unknown`, not `reachable` by guess.

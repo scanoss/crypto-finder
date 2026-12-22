@@ -125,3 +125,79 @@ func publishFixtureArtifact(t *testing.T, repo, artifact, version string, deps [
 	}
 	createZipArchive(t, base+".jar", map[string]string{"META-INF/MANIFEST.MF": "Manifest-Version: 1.0\n"})
 }
+
+// TestGradleResolver_Resolve_PlatformSubprojectWithoutRepositoriesResolvesSources
+// verifies that dependencies first reached through a java-platform BOM
+// subproject with no repositories still resolve their -sources.jar using the
+// resolving subproject's repositories.
+func TestGradleResolver_Resolve_PlatformSubprojectWithoutRepositoriesResolvesSources(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs a real Gradle")
+	}
+	if _, err := exec.LookPath("gradle"); err != nil {
+		t.Skip("gradle not on PATH")
+	}
+
+	repo := t.TempDir()
+	publishFixtureArtifact(t, repo, "bomlib", "1.0.0", nil)
+	sourcesJar := filepath.Join(repo, "org", "example", "bomlib", "1.0.0", "bomlib-1.0.0-sources.jar")
+	createZipArchive(t, sourcesJar, map[string]string{"org/example/BomLib.java": "package org.example; class BomLib {}"})
+
+	project := t.TempDir()
+	platformDir := filepath.Join(project, "platform")
+	apiDir := filepath.Join(project, "api")
+	for _, dir := range []string{platformDir, apiDir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(project, "settings.gradle"), []byte("rootProject.name = 'multi'\ninclude 'platform', 'api'\n"), 0o600); err != nil {
+		t.Fatalf("write settings.gradle: %v", err)
+	}
+	platformBuild := `plugins { id 'java-platform' }
+dependencies {
+    constraints {
+        api 'org.example:bomlib:1.0.0'
+    }
+}
+`
+	if err := os.WriteFile(filepath.Join(platformDir, "build.gradle"), []byte(platformBuild), 0o600); err != nil {
+		t.Fatalf("write platform/build.gradle: %v", err)
+	}
+	apiBuild := fmt.Sprintf(`plugins { id 'java-library' }
+repositories { maven { url = uri(%q) } }
+dependencies {
+    api platform(project(':platform'))
+    api 'org.example:bomlib'
+}
+`, repo)
+	if err := os.WriteFile(filepath.Join(apiDir, "build.gradle"), []byte(apiBuild), 0o600); err != nil {
+		t.Fatalf("write api/build.gradle: %v", err)
+	}
+
+	result, err := NewGradleResolver().Resolve(context.Background(), project)
+	if err != nil {
+		var fe *failure.Error
+		if errors.As(err, &fe) {
+			t.Fatalf("Resolve: %v: %s", err, fe.Details["output"])
+		}
+		t.Fatalf("Resolve: %v", err)
+	}
+
+	var found *Dependency
+	for i := range result.Dependencies {
+		if result.Dependencies[i].Module == "org.example:bomlib" {
+			found = &result.Dependencies[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("org.example:bomlib not resolved; got %v", result.Dependencies)
+	}
+	if found.SourceArchivePath == "" {
+		t.Fatalf("org.example:bomlib SourceArchivePath is empty; expected sources JAR resolved via :api repositories")
+	}
+	if found.Dir == "" {
+		t.Fatalf("org.example:bomlib Dir is empty; expected extracted sources")
+	}
+}

@@ -1,0 +1,2 @@
+- Compact and batch large `--scan-dependencies` API requests so projects with large call-site graphs no longer fail with HTTP 413.
+- When such a request is split, a Python or Node dependency finding that no batch reaches is reported `unknown` with reason `search_capped`, not `unreachable`: only the whole project can rule it out in those ecosystems.
