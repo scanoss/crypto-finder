@@ -516,3 +516,35 @@ func TestApplicationReachability_MixedBatchInfoCodePreservesNonReady(t *testing.
 		t.Fatalf("merged dependency InfoCode = %+v, want PROCESSING", answer.Dependencies)
 	}
 }
+
+func TestMergeApplicationReachabilityAnswers_UnreachableInEveryBatch(t *testing.T) {
+	for _, tc := range []struct{ purl, want, reason string }{
+		{"pkg:pypi/pyjwt", graphfrag.ReachabilityUnknown, "search_capped"},
+		{"pkg:npm/jsonwebtoken", graphfrag.ReachabilityUnknown, "search_capped"},
+		{"pkg:golang/golang.org/x/crypto", graphfrag.ReachabilityUnreachable, ""},
+		{"pkg:maven/a/a", graphfrag.ReachabilityUnreachable, ""},
+	} {
+		t.Run(tc.purl, func(t *testing.T) {
+			batch := func() *ApplicationReachability {
+				return &ApplicationReachability{InfoCode: componentReady, Dependencies: []ApplicationDependencyAnswer{{
+					Purl: tc.purl, Version: "1", InfoCode: componentReady,
+					Findings: []ApplicationFinding{{FilePath: "a", CryptographicAssets: []ApplicationAsset{
+						{Reachability: graphfrag.ReachabilityUnreachable},
+					}}},
+				}}}
+			}
+			merged := mergeApplicationReachabilityAnswers([]*ApplicationReachability{batch(), batch()})
+			got := merged.Dependencies[0].Findings[0].CryptographicAssets[0]
+			if got.Reachability != tc.want || got.ReachabilityReason != tc.reason {
+				t.Errorf("verdict = %s (%q), want %s (%q)", got.Reachability, got.ReachabilityReason, tc.want, tc.reason)
+			}
+			unknown := 0
+			if tc.want == graphfrag.ReachabilityUnknown {
+				unknown = 1
+			}
+			if merged.Summary.Unknown != unknown || merged.Summary.Unreachable != 1-unknown {
+				t.Errorf("summary = %+v", merged.Summary)
+			}
+		})
+	}
+}

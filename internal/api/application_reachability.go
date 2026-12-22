@@ -23,8 +23,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/rs/zerolog/log"
+	"github.com/scanoss/reach/appreach"
 	"github.com/scanoss/reach/graphfrag"
 
 	"github.com/scanoss/reach/cryptoreach/conditioned"
@@ -667,7 +669,27 @@ func (ds *mergedDepState) addFinding(f *ApplicationFinding) {
 	}
 }
 
+// narrowedByWholeProject reports whether the engine drops a dependency's
+// uncertain calls by what the whole project reaches: the classes it
+// instantiates (Python) or the modules it loads (Node). A batch holds only
+// some of the project's calls, so its unreachable verdict there may be unknown
+// for the whole project. Other ecosystems follow each call on its own, and
+// the union of the batches is the whole answer.
+func narrowedByWholeProject(purl string) bool {
+	return strings.HasPrefix(purl, "pkg:pypi/") || strings.HasPrefix(purl, "pkg:npm/")
+}
+
 func (ds *mergedDepState) finalize() ApplicationDependencyAnswer {
+	if narrowedByWholeProject(ds.dep.Purl) {
+		for _, fs := range ds.files {
+			for i := range fs.finding.CryptographicAssets {
+				a := &fs.finding.CryptographicAssets[i]
+				if a.Reachability == graphfrag.ReachabilityUnreachable {
+					a.Reachability, a.ReachabilityReason = graphfrag.ReachabilityUnknown, appreach.ReasonSearchCapped
+				}
+			}
+		}
+	}
 	ds.dep.Findings = make([]ApplicationFinding, 0, len(ds.files))
 	ds.dep.Summary = ApplicationReachabilitySummary{}
 	for _, fs := range ds.files {
