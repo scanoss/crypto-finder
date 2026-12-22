@@ -1,1 +1,0 @@
-- Resolve Gradle dependency source JARs using the resolving subproject's repositories (falling back to other projects declaring repositories) instead of failing when a dependency is first reached through a repository-less `java-platform` BOM module.

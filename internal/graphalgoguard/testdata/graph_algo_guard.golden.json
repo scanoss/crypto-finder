@@ -43,7 +43,7 @@
       "external_calls": 26
     },
     "python": {
-      "graph_algo_version": "graph-algo-py-50",
+      "graph_algo_version": "graph-algo-py-51",
       "sha256": "70eaf1b8f151c09359191c20cd41046f8de642949efd49a92759b35fe124b228",
       "functions": 54,
       "internal_edges": 48,
