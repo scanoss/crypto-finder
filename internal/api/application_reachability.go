@@ -438,11 +438,11 @@ func proactiveBatchCount(payloadBytes, callCount, maxBytes, maxCalls int, budget
 			return 1
 		}
 		callsBytes := max(payloadBytes-budget.overheadBytes, 1)
-		byteBatches = (callsBytes + avail - 1) / avail
+		byteBatches = (callsBytes-1)/avail + 1
 	}
 	callBatches := 0
 	if callCount > maxCalls {
-		callBatches = (callCount + maxCalls - 1) / maxCalls
+		callBatches = (callCount-1)/maxCalls + 1
 	}
 	batches := max(byteBatches, callBatches, 2)
 	return min(batches, callCount, budget.remaining)
@@ -495,7 +495,7 @@ func partitionExternalCalls(calls []graphfrag.GraphFragmentExternal, batches int
 			return slices
 		}
 	}
-	chunkSize := (len(calls) + batches - 1) / batches
+	chunkSize := (len(calls)-1)/batches + 1
 	out := make([][]graphfrag.GraphFragmentExternal, 0, batches)
 	for start := 0; start < len(calls); start += chunkSize {
 		out = append(out, calls[start:min(start+chunkSize, len(calls))])
@@ -504,7 +504,10 @@ func partitionExternalCalls(calls []graphfrag.GraphFragmentExternal, batches int
 }
 
 func packCallerGroups(groups [][]graphfrag.GraphFragmentExternal, totalCalls, batches int) [][]graphfrag.GraphFragmentExternal {
-	target := (totalCalls + batches - 1) / batches
+	if totalCalls <= 0 || batches <= 0 {
+		return nil
+	}
+	target := (totalCalls-1)/batches + 1
 	out := make([][]graphfrag.GraphFragmentExternal, 0, batches)
 	current := make([]graphfrag.GraphFragmentExternal, 0, target)
 	for i, g := range groups {
