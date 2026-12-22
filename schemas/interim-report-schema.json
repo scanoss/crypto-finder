@@ -224,11 +224,9 @@
           "type": "string",
           "enum": [
             "code",
-            "file",
-            "embedded",
-            "binary"
+            "file"
           ],
-          "description": "What the asset was read from; omitted means code (v1.12+)"
+          "description": "What the asset was read from: code, or file for a configuration file, certificate or key (v1.12+); a report older than 1.12 omits it, which means code"
         },
         "config_entry": {
           "type": "object",
