@@ -19,6 +19,7 @@ package converter
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -234,6 +235,9 @@ func (c *Converter) convertAggregatedAsset(aggregated *AggregatedAsset) (*cdx.Co
 				},
 			},
 		}
+		if asset.Origin == entities.OriginFile {
+			componentName = fileCertificate(baseComponent.CryptoProperties.CertificateProperties, asset.Metadata, componentName)
+		}
 		addCustomProperty(baseComponent, scanossCertificateSerialNumberPropertyName, asset.Metadata["certificateSerialNumber"])
 		addCustomProperty(baseComponent, scanossCertificateTypePropertyName, asset.Metadata["certificateType"])
 
@@ -376,8 +380,13 @@ func (c *Converter) buildEvidence(aggregated *AggregatedAsset) *cdx.Evidence {
 		confidence := float32(identity.Confidence)
 
 		if identity.RuleID != "" {
+			// CycloneDX names no technique for reading a configuration file.
+			technique := cdx.EvidenceIdentityTechniqueSourceCodeAnalysis
+			if identity.FromFile {
+				technique = cdx.EvidenceIdentityTechniqueOther
+			}
 			methods = append(methods, cdx.EvidenceIdentityMethod{
-				Technique:  cdx.EvidenceIdentityTechniqueSourceCodeAnalysis,
+				Technique:  technique,
 				Value:      fmt.Sprintf("scanoss:ruleid,%s", identity.RuleID),
 				Confidence: &confidence,
 			})
@@ -460,3 +469,28 @@ func (c *Converter) sortOccurrences(occurrences []AssetOccurrence) {
 		return occurrences[i].StartLine < occurrences[j].StartLine
 	})
 }
+
+// fileCertificate fills the standard fields of a certificate read from a file,
+// which carries what a code finding cannot know, and names it by its subject.
+func fileCertificate(props *cdx.CertificateProperties, md map[string]string, name string) string {
+	props.SerialNumber = md["certificateSerialNumber"]
+	props.SubjectName = md["subject"]
+	props.IssuerName = md["issuer"]
+	props.NotValidBefore = md["notValidBefore"]
+	props.NotValidAfter = md["notValidAfter"]
+	props.Fingerprint = sha256Fingerprint(md["fingerprintSHA256"])
+	if md["subject"] != "" {
+		return md["subject"]
+	}
+	return name
+}
+
+// sha256Fingerprint is the hash when hex is a SHA-256 in hex, else nil.
+func sha256Fingerprint(hex string) *cdx.Hash {
+	if !sha256Hex.MatchString(hex) {
+		return nil
+	}
+	return &cdx.Hash{Algorithm: cdx.HashAlgoSHA256, Value: hex}
+}
+
+var sha256Hex = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)

@@ -106,6 +106,10 @@ type AssetIdentity struct {
 
 	// Confidence is the confidence level of this detection (0.0 to 1.0)
 	Confidence float64
+
+	// FromFile marks a rule that read a configuration file, certificate or
+	// key rather than source code.
+	FromFile bool
 }
 
 // Aggregator groups cryptographic assets by their identity.
@@ -273,6 +277,7 @@ func (a *Aggregator) addIdentityIfNew(aggregated *AggregatedAsset, asset *entiti
 				Severity:   rule.Severity,
 				Match:      asset.Match,
 				Confidence: 1.0, // Default confidence for source-code-analysis
+				FromFile:   asset.Origin == entities.OriginFile,
 			}
 			aggregated.Identities = append(aggregated.Identities, identity)
 		}
