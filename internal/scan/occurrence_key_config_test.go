@@ -58,3 +58,17 @@ func join(s []string) string {
 	}
 	return out
 }
+
+// The call-graph export lists code only: a configuration entry has no graph,
+// wherever it sits among the findings.
+func TestCallGraphExportLeavesFileAssetsOut(t *testing.T) {
+	file := entities.CryptographicAsset{StartLine: 2, Origin: entities.OriginFile, OccurrenceKey: "cfg1:a"}
+	code := entities.CryptographicAsset{StartLine: 5, Origin: entities.OriginCode, OccurrenceKey: "v1:b"}
+	got := callGraphExportAssetsFromFindings([]entities.Finding{
+		{FilePath: "nginx.conf", Language: "config", CryptographicAssets: []entities.CryptographicAsset{file}},
+		{FilePath: "App.java", Language: "java", CryptographicAssets: []entities.CryptographicAsset{file, code, file}},
+	})
+	if len(got) != 1 || got[0].asset.OccurrenceKey != "v1:b" {
+		t.Fatalf("exported %d assets, want the code asset only", len(got))
+	}
+}

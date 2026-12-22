@@ -792,6 +792,9 @@ func callGraphExportAssetsFromFindings(findings []entities.Finding) []callGraphE
 	var assets []callGraphExportAsset
 	for _, finding := range findings {
 		for i := range finding.CryptographicAssets {
+			if finding.CryptographicAssets[i].Origin == entities.OriginFile {
+				continue // a configuration entry has no call graph
+			}
 			assets = append(assets, callGraphExportAsset{finding: finding, asset: finding.CryptographicAssets[i]})
 		}
 	}
