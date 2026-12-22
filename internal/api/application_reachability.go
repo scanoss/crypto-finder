@@ -508,14 +508,15 @@ func packCallerGroups(groups [][]graphfrag.GraphFragmentExternal, totalCalls, ba
 		return nil
 	}
 	target := (totalCalls-1)/batches + 1
+	capHint := totalCalls / batches
 	out := make([][]graphfrag.GraphFragmentExternal, 0, batches)
-	current := make([]graphfrag.GraphFragmentExternal, 0, target)
+	current := make([]graphfrag.GraphFragmentExternal, 0, capHint)
 	for i, g := range groups {
 		remainingGroups := len(groups) - i
 		remainingBatches := batches - len(out)
 		if len(current) > 0 && (len(current)+len(g) > target || remainingGroups < remainingBatches) && len(out) < batches-1 {
 			out = append(out, current)
-			current = make([]graphfrag.GraphFragmentExternal, 0, target)
+			current = make([]graphfrag.GraphFragmentExternal, 0, capHint)
 		}
 		current = append(current, g...)
 	}
