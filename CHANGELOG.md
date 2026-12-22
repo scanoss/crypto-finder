@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-22
+### Fixed
+- Compact and batch large `--scan-dependencies` API requests so projects with large call-site graphs no longer fail with HTTP 413.
+- When such a request is split, a Python or Node dependency finding that no batch reaches is reported `unknown` with reason `search_capped`, not `unreachable`: only the whole project can rule it out in those ecosystems.
+- `--scan-dependencies` with local analysis (`--offline`, or the fallback for dependencies the API has no data for) no longer runs for tens of minutes or more after the dependencies are analyzed, on large Go projects whose dependencies pass many callbacks to the standard library.
+- Locally analyzed Python dependency graphs are rebuilt once after the upgrade (`graph-algo-py-51`).
+- Resolve Gradle dependency source JARs using the resolving subproject's repositories (falling back to other projects declaring repositories) instead of failing when a dependency is first reached through a repository-less `java-platform` BOM module.
+
 ## [1.9.0] - 2026-12-21
 ### Added
 - C and C++ cards may gate string-literal patterns on `#include` contexts, so a

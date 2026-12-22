@@ -32,7 +32,7 @@ enforces both directions.
 | Graph algorithm, Java and default | `GraphAlgoVersion` | `graph-algo-47` | Java and every ecosystem without its own id |
 | Graph algorithm, C | `GraphAlgoVersionC` | `graph-algo-c-6` | C graphs |
 | Graph algorithm, C++ | `GraphAlgoVersionCPP` | `graph-algo-cpp-10` | C++ graphs |
-| Graph algorithm, Python | `GraphAlgoVersionPython` | `graph-algo-py-50` | Python graphs |
+| Graph algorithm, Python | `GraphAlgoVersionPython` | `graph-algo-py-51` | Python graphs |
 | Graph algorithm, Rust | `GraphAlgoVersionRust` | `graph-algo-rs-17` | Rust graphs |
 | Graph algorithm, Node | `GraphAlgoVersionNode` | `graph-algo-node-23` | JavaScript and TypeScript graphs |
 | Graph algorithm, Go | `GraphAlgoVersionGo` | `graph-algo-go-23` | Go graphs |
