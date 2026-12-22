@@ -128,3 +128,21 @@ func TestFileIsReadInTheRightFormat(t *testing.T) {
 		}
 	}
 }
+
+// A long line gives a bounded match, and a file declaring too much is skipped.
+func TestReportSizeIsBounded(t *testing.T) {
+	suites := strings.Repeat("ECDHE-RSA-AES128-GCM-SHA256:", 2000)
+	got := scanAssets(t, map[string]string{"nginx.conf": "http { ssl_ciphers " + suites + "; }\n"})["nginx.conf"]
+	if len(got) != 2000 {
+		t.Fatalf("%d assets, want 2000", len(got))
+	}
+	for _, a := range got {
+		if len(a.Match) > maxMatch {
+			t.Fatalf("match of %d bytes", len(a.Match))
+		}
+	}
+	many := strings.Repeat("ssl_protocols TLSv1.2 TLSv1.3;\n", maxAssetsPerFile/2+1)
+	if got := scanAssets(t, map[string]string{"nginx.conf": "http {\n" + many + "}\n"})["nginx.conf"]; len(got) != 0 {
+		t.Errorf("%d assets from an oversized file, want none", len(got))
+	}
+}

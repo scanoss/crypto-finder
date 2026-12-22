@@ -22,11 +22,13 @@ package configscan
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/scanoss/reach/configfile"
 	"github.com/scanoss/reach/skip"
@@ -130,6 +132,10 @@ func MayRead(rel string) bool {
 }
 
 // Scan reads target and returns one finding per file that declares crypto.
+// maxAssetsPerFile is far above any real file (a CA bundle declares a few
+// hundred): beyond it the file is generated or hostile and is skipped.
+const maxAssetsPerFile = 20000
+
 func Scan(target string, skipPatterns []string) ([]entities.Finding, []configfile.Warning, error) {
 	patterns := scanPatterns()
 	opts := configfile.Options{Patterns: patterns, Skip: skip.NewMatcher(skipPatterns, false)}
@@ -166,6 +172,10 @@ func Scan(target string, skipPatterns []string) ([]entities.Finding, []configfil
 	sort.Strings(order)
 	out := make([]entities.Finding, 0, len(order))
 	for _, f := range order {
+		if len(byFile[f]) > maxAssetsPerFile {
+			warnings = append(warnings, configfile.Warning{File: f, Reason: fmt.Sprintf("declares %d assets, more than %d", len(byFile[f]), maxAssetsPerFile)})
+			continue
+		}
 		out = append(out, entities.Finding{FilePath: f, Language: Language, CryptographicAssets: byFile[f]})
 	}
 	return out, warnings, nil
@@ -269,9 +279,29 @@ func matchOf(target string, e configfile.Entry, cache map[string][]string) strin
 		cache[e.File] = ls
 	}
 	if e.Line-1 < len(ls) {
-		return strings.TrimSpace(ls[e.Line-1])
+		return excerpt(ls[e.Line-1], e.Column)
 	}
-	return e.Value
+	return excerpt(e.Value, 1)
+}
+
+// maxMatch bounds a match: every asset of a line repeats it.
+const maxMatch = 256
+
+// excerpt is the line, or the maxMatch bytes of it from the value's column.
+func excerpt(line string, column int) string {
+	line = strings.TrimSpace(line)
+	if len(line) <= maxMatch {
+		return line
+	}
+	start := min(max(column-1, 0), len(line)-maxMatch)
+	for start > 0 && !utf8.RuneStart(line[start]) {
+		start--
+	}
+	end := start + maxMatch
+	for end < len(line) && !utf8.RuneStart(line[end]) {
+		end--
+	}
+	return line[start:end]
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
