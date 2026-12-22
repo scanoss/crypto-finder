@@ -119,19 +119,13 @@ func classifyFromDefaultGroups(asset *entities.CryptographicAsset) *entities.PQC
 	if asset.Metadata["assetType"] != "protocol" || asset.Metadata["protocolType"] != "tls" {
 		return nil
 	}
-	// A configuration that sets no groups gets its library's defaults, which
-	// change with a version it does not name.
-	unknown := (*entities.PQCClassification)(nil)
-	if asset.Metadata["tlsGroups"] == "default" {
-		unknown = &entities.PQCClassification{Status: string(pqcdataset.Unassessed), DatasetVersion: pqcdataset.Version()}
-	}
 	id, version := libraryVersion(asset)
 	if id == "" || version == "" {
-		return unknown
+		return nil
 	}
 	groups, ok := pqcdataset.DefaultLibraries().DefaultTLSGroups(id, version)
 	if !ok {
-		return unknown
+		return nil
 	}
 	// Worst first: a classical group beats an unresolved one, which beats a
 	// hybrid; safe and not_applicable rank lowest, so a list that reached

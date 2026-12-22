@@ -16,7 +16,6 @@ import (
 // frozenRuleIDs is every id this package emits. Adding one is fine; renaming
 // or removing one breaks the triage consumers keyed on it.
 var frozenRuleIDs = []string{
-	"config.apache.default-groups",
 	"config.apache.sslciphersuite.cipher-suite",
 	"config.apache.sslopensslconfcmd.cipher-suite",
 	"config.apache.sslopensslconfcmd.group",
@@ -24,7 +23,6 @@ var frozenRuleIDs = []string{
 	"config.apache.sslopensslconfcmd.signature",
 	"config.apache.sslprotocol.protocol",
 	"config.key.private-key",
-	"config.nginx.default-groups",
 	"config.nginx.ssl-ciphers.cipher-suite",
 	"config.nginx.ssl-conf-command.cipher-suite",
 	"config.nginx.ssl-conf-command.group",
@@ -35,12 +33,10 @@ var frozenRuleIDs = []string{
 	"config.openssl.cipherstring.cipher-suite",
 	"config.openssl.ciphersuites.cipher-suite",
 	"config.openssl.curves.group",
-	"config.openssl.default-groups",
 	"config.openssl.groups.group",
 	"config.openssl.maxprotocol.protocol",
 	"config.openssl.minprotocol.protocol",
 	"config.openssl.signaturealgorithms.signature",
-	"config.postgresql.default-groups",
 	"config.postgresql.ssl-ciphers.cipher-suite",
 	"config.postgresql.ssl-ecdh-curve.group",
 	"config.postgresql.ssl-groups.group",
@@ -124,37 +120,6 @@ func declaredIn(t *testing.T, files map[string]string, file string) string {
 	return strings.Join(b, "\n")
 }
 
-func TestDefaultGroups(t *testing.T) {
-	const suiteOnly = "http { server { ssl_conf_command Ciphersuites TLS_CHACHA20_POLY1305_SHA256; } }\n"
-	cases := []struct {
-		name  string
-		files map[string]string
-		file  string
-		want  string
-	}{
-		{"suites and no groups", map[string]string{"nginx.conf": suiteOnly}, "nginx.conf",
-			"config.nginx.ssl-conf-command.cipher-suite TLS_CHACHA20_POLY1305_SHA256\nconfig.nginx.default-groups "},
-		{"postgresql tls13 ciphers", map[string]string{"postgresql.conf": "ssl_tls13_ciphers = 'TLS_AES_256_GCM_SHA384'\n"}, "postgresql.conf",
-			"config.postgresql.ssl-tls13-ciphers.cipher-suite TLS_AES_256_GCM_SHA384\nconfig.postgresql.default-groups "},
-		{"groups set", map[string]string{"nginx.conf": "http { ssl_protocols TLSv1.3; ssl_ecdh_curve X25519MLKEM768; }\n"}, "nginx.conf",
-			"config.nginx.ssl-protocols.protocol TLSv1.3\nconfig.nginx.ssl-ecdh-curve.group X25519MLKEM768"},
-		{"file includes another", map[string]string{"nginx.conf": "http { include conf.d/*.conf; server { ssl_protocols TLSv1.3; } }\n"}, "nginx.conf",
-			"config.nginx.ssl-protocols.protocol TLSv1.3"},
-		{"another file of the product sets groups", map[string]string{"nginx.conf": suiteOnly,
-			"nginx/conf.d/tls.conf": "ssl_ecdh_curve X25519;\n"}, "nginx.conf",
-			"config.nginx.ssl-conf-command.cipher-suite TLS_CHACHA20_POLY1305_SHA256"},
-		{"no TLS setting", map[string]string{"openssl.cnf": "[system_default_sect]\nSignatureAlgorithms = ed25519\n"}, "openssl.cnf",
-			"config.openssl.signaturealgorithms.signature ed25519"},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if got := declaredIn(t, c.files, c.file); got != c.want {
-				t.Errorf("got\n%s\nwant\n%s", got, c.want)
-			}
-		})
-	}
-}
-
 // Values a detector cannot name give no asset, never a made-up one.
 func TestUnnamedValuesGiveNothing(t *testing.T) {
 	cases := map[string]string{
@@ -167,7 +132,7 @@ func TestUnnamedValuesGiveNothing(t *testing.T) {
 		"nginx.conf":      "",
 		"openssl.cnf":     "config.openssl.groups.group X25519MLKEM768\nconfig.openssl.groups.group X25519",
 		"postgresql.conf": "",
-		"ssl.conf":        "config.apache.sslciphersuite.cipher-suite ECDHE-RSA-AES128-GCM-SHA256\nconfig.apache.default-groups ",
+		"ssl.conf":        "config.apache.sslciphersuite.cipher-suite ECDHE-RSA-AES128-GCM-SHA256",
 	}
 	for file, body := range cases {
 		if got := declaredIn(t, map[string]string{file: body}, file); got != want[file] {
@@ -225,6 +190,9 @@ func TestConfigDirectories(t *testing.T) {
 		"etc/dovecot/conf.d/10-ssl.conf": "ssl_protocols = !SSLv3\nssl_cipher_list = ALL:!LOW\n",
 		"etc/vsftpd.conf":                "ssl_enable=YES\nssl_ciphers=HIGH\n",
 		"etc/proftpd/tls.conf":           "TLSProtocol TLSv1.2\nTLSCipherSuite HIGH\n",
+		// Samples and test data are not deployed.
+		"examples/nginx/nginx.conf":   "server { ssl_protocols TLSv1; }\n",
+		"pkg/tls/testdata/openssl.cnf": "[s]\nMinProtocol = TLSv1\n",
 	}
 	got := map[string]bool{}
 	for file := range scanAssets(t, files) {

@@ -215,9 +215,6 @@ func (c *Converter) convertAggregatedAsset(aggregated *AggregatedAsset) (*cdx.Co
 			protocolProperties.CipherSuites = &[]cdx.CipherSuite{{Name: suite}}
 			componentName = suite
 		}
-		if asset.Metadata["tlsGroups"] == "default" {
-			componentName += "-default-groups"
-		}
 
 	case AssetTypeCertificate:
 		asset := aggregated.ReferenceAsset

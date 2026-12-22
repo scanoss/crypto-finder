@@ -75,7 +75,8 @@ var sourceExt = map[string]bool{".go": true, ".java": true, ".kt": true, ".scala
 func Scan(target string, skipPatterns []string) ([]entities.Finding, []configfile.Warning, error) {
 	// Site files often have no extension; other kinds of file kept beside
 	// them are not sites.
-	var patterns []configfile.Pattern
+	// Sample and test files are not what a deployment uses.
+	patterns := []configfile.Pattern{{Glob: "**/examples/**"}, {Glob: "**/testdata/**"}}
 	for _, ext := range []string{"json", "yaml", "yml", "md", "rst", "txt", "toml", "tmpl", "j2", "erb", "sh", "html", "js", "py", "xml", "csv", "log"} {
 		patterns = append(patterns, configfile.Pattern{Glob: "**/nginx/sites-*/*." + ext})
 	}
@@ -99,9 +100,6 @@ func Scan(target string, skipPatterns []string) ([]entities.Finding, []configfil
 	lines := map[string][]string{}
 	byFile := map[string][]entities.CryptographicAsset{}
 	var order []string
-	tls := map[string]*tlsSettings{}
-	productGroups := map[string]bool{} // products some file sets groups for
-	includes := includingFiles(entries)
 	seen := map[string]int{}
 	add := func(e configfile.Entry, a declared) {
 		if _, ok := byFile[e.File]; !ok {
@@ -123,26 +121,6 @@ func Scan(target string, skipPatterns []string) ([]entities.Finding, []configfil
 				e = *a.entry
 			}
 			add(e, a)
-			if a.metadata["assetType"] == "protocol" || a.metadata["algorithmPrimitive"] == "key-agree" {
-				t := tls[e.File]
-				if t == nil {
-					t = &tlsSettings{first: e}
-					tls[e.File] = t
-				}
-				if a.metadata["algorithmPrimitive"] == "key-agree" {
-					t.groups = true
-					productGroups[productOf(e.Format)] = true
-				}
-			}
-		}
-	}
-	for _, file := range sortedKeys(tls) {
-		// Groups set in an included file or another file of the product may
-		// apply here: say nothing rather than something wrong.
-		if t := tls[file]; !t.groups && !includes[file] && !productGroups[productOf(t.first.Format)] {
-			if d, ok := defaultGroups(t.first); ok {
-				add(t.first, d)
-			}
 		}
 	}
 	sort.Strings(order)
@@ -151,38 +129,6 @@ func Scan(target string, skipPatterns []string) ([]entities.Finding, []configfil
 		out = append(out, entities.Finding{FilePath: f, Language: Language, CryptographicAssets: byFile[f]})
 	}
 	return out, warnings, nil
-}
-
-// tlsSettings is what one file sets for TLS: its first setting, and whether
-// it names key exchange groups.
-type tlsSettings struct {
-	first  configfile.Entry
-	groups bool
-}
-
-// defaultGroups reports a file that sets TLS but no groups: the connection
-// uses the library's default groups, which depend on its version.
-func defaultGroups(first configfile.Entry) (declared, bool) {
-	id := rule(productOf(first.Format), "", whatDefaultGroups)
-	if id == "" {
-		return declared{}, false
-	}
-	return declared{rule: id, message: "TLS set without key exchange groups in this file: the library default groups apply",
-		metadata: map[string]string{"assetType": "protocol", "protocolType": "tls", "tlsGroups": "default"}}, true
-}
-
-func productOf(format string) string {
-	switch format {
-	case configfile.FormatOpenSSL:
-		return "openssl"
-	case configfile.FormatPostgreSQL:
-		return "postgresql"
-	case configfile.FormatNginx:
-		return "nginx"
-	case configfile.FormatApache:
-		return "apache"
-	}
-	return ""
 }
 
 func sortedKeys[V any](m map[string]V) []string {
@@ -263,21 +209,6 @@ func occurrenceIdentity(e configfile.Entry, d declared) string {
 func occurrenceKey(identity string, nth int) string {
 	sum := sha256.Sum256([]byte(identity + "\x00" + itoa(nth)))
 	return "cfg1:" + hex.EncodeToString(sum[:12])
-}
-
-// includingFiles are the files that pull in other files.
-func includingFiles(entries []configfile.Entry) map[string]bool {
-	out := map[string]bool{}
-	for _, e := range entries {
-		if len(e.Path) == 0 {
-			continue
-		}
-		switch strings.ToLower(e.Path[len(e.Path)-1]) {
-		case "include", ".include", "includeoptional", "include_dir", "include_if_exists":
-			out[e.File] = true
-		}
-	}
-	return out
 }
 
 func matchOf(target string, e configfile.Entry, cache map[string][]string) string {
