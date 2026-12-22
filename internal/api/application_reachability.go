@@ -23,7 +23,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 
 	"github.com/rs/zerolog/log"
 	"github.com/scanoss/reach/graphfrag"
@@ -47,6 +46,11 @@ const (
 	// defaultMaxApplicationCallSites keeps each batch below the server's
 	// per-request external call cap (50,000).
 	defaultMaxApplicationCallSites = 40000
+	// maxApplicationRequestBatches caps how many call-site batches one
+	// ApplicationReachability call may fan out into (proactively or on 413)
+	// so an oversized fixed overhead (Dependencies + ConditionedRules) fails
+	// fast instead of recursing down to single-call requests.
+	maxApplicationRequestBatches = 64
 )
 
 // ApplicationDependency is one member of the project's pinned dependency closure.
@@ -163,92 +167,6 @@ type ApplicationReachability struct {
 	ResponseBytes int `json:"-"`
 }
 
-// goPrunableStdlibPackages lists pure Go standard library packages whose
-// exact calls cannot resolve to any third-party dependency and do not trigger
-// stdlib interface callbacks in reach/graphfrag. Pruning them from wire
-// call_sites (when pkg:golang/stdlib is not in Dependencies) cuts Go request
-// payloads significantly without altering reachability verdicts.
-var goPrunableStdlibPackages = map[string]bool{
-	"bytes":           true,
-	"cmp":             true,
-	"context":         true,
-	"crypto":          true,
-	"crypto/aes":      true,
-	"crypto/cipher":   true,
-	"crypto/ecdh":     true,
-	"crypto/ecdsa":    true,
-	"crypto/ed25519":  true,
-	"crypto/elliptic": true,
-	"crypto/hmac":     true,
-	"crypto/md5":      true,
-	"crypto/rand":     true,
-	"crypto/rsa":      true,
-	"crypto/sha1":     true,
-	"crypto/sha256":   true,
-	"crypto/sha512":   true,
-	"crypto/subtle":   true,
-	"crypto/x509":     true,
-	"flag":            true,
-	"hash":            true,
-	"hash/crc32":      true,
-	"hash/fnv":        true,
-	"iter":            true,
-	"maps":            true,
-	"math":            true,
-	"math/big":        true,
-	"math/bits":       true,
-	"math/rand":       true,
-	"math/rand/v2":    true,
-	"net":             true,
-	"net/netip":       true,
-	"net/url":         true,
-	"os":              true,
-	"os/exec":         true,
-	"os/signal":       true,
-	"path":            true,
-	"path/filepath":   true,
-	"reflect":         true,
-	"regexp":          true,
-	"runtime":         true,
-	"runtime/debug":   true,
-	"slices":          true,
-	"strconv":         true,
-	"strings":         true,
-	"sync":            true,
-	"sync/atomic":     true,
-	"syscall":         true,
-	"testing":         true,
-	"time":            true,
-	"unicode":         true,
-	"unicode/utf8":    true,
-}
-
-func goExactTargetPackage(key string) string {
-	end := strings.Index(key, ".(")
-	if end < 0 {
-		end = strings.LastIndex(key, ".")
-	}
-	if end <= 0 {
-		return ""
-	}
-	return key[:end]
-}
-
-func canPruneGoStdlibCalls(request *ApplicationReachabilityRequest) bool {
-	if request == nil || request.CallSites == nil || request.CallSites.ScanMetadata.Ecosystem != "go" {
-		return false
-	}
-	for _, dep := range request.Dependencies {
-		if dep.Purl == "pkg:golang/stdlib" {
-			return false
-		}
-		if mod, ok := strings.CutPrefix(dep.Purl, "pkg:golang/"); ok && goPrunableStdlibPackages[mod] {
-			return false
-		}
-	}
-	return true
-}
-
 func cloneSourceNodes(nodes []graphfrag.GraphFragmentSourceNode) []graphfrag.GraphFragmentSourceNode {
 	if len(nodes) == 0 {
 		return nil
@@ -284,14 +202,10 @@ func cloneCallSite(cs *graphfrag.GraphFragmentCallSite) *graphfrag.GraphFragment
 	return out
 }
 
-func projectWireExternalCalls(calls []graphfrag.GraphFragmentExternal, pruneGoStdlib bool) ([]graphfrag.GraphFragmentExternal, map[string]bool) {
+func projectWireExternalCalls(calls []graphfrag.GraphFragmentExternal) []graphfrag.GraphFragmentExternal {
 	out := make([]graphfrag.GraphFragmentExternal, 0, len(calls))
-	activeCallers := make(map[string]bool)
 	for i := range calls {
 		call := calls[i]
-		if pruneGoStdlib && call.Resolution == string(graphfrag.ResolutionExact) && goPrunableStdlibPackages[goExactTargetPackage(call.TargetKey)] {
-			continue
-		}
 		call.ReceiverAlias = ""
 		if call.EntryCall != nil && len(call.EntryCall.Parameters) == 0 {
 			call.EntryCall = nil
@@ -299,19 +213,15 @@ func projectWireExternalCalls(calls []graphfrag.GraphFragmentExternal, pruneGoSt
 			call.EntryCall = cloneCallSite(call.EntryCall)
 		}
 		out = append(out, call)
-		activeCallers[call.CallerKey] = true
 	}
-	return out, activeCallers
+	return out
 }
 
-func projectWireFunctions(fns []graphfrag.GraphFragmentFunction, activeCallers map[string]bool, filterCallers bool) ([]graphfrag.GraphFragmentFunction, map[string]string) {
+func projectWireFunctions(fns []graphfrag.GraphFragmentFunction) ([]graphfrag.GraphFragmentFunction, map[string]string) {
 	out := make([]graphfrag.GraphFragmentFunction, 0, len(fns))
 	fnFile := make(map[string]string, len(fns))
 	for i := range fns {
 		fn := fns[i]
-		if filterCallers && !activeCallers[fn.Key] {
-			continue
-		}
 		fnFile[fn.Key] = fn.FilePath
 		fn.ReturnSources = nil
 		fn.ParameterNames = nil
@@ -360,8 +270,6 @@ func elideWireEntryCalls(calls []graphfrag.GraphFragmentExternal, fnFile map[str
 //   - downgrades graph-fragment-1.43 to 1.42 and clears ReceiverAlias,
 //   - strips function fields the server's ApplicationFragment/ToFragment never
 //     reads (ReturnSources, ParameterNames, WrittenParameters, ReturnsCalls),
-//   - prunes exact Go stdlib calls that cannot match any dependency or stdlib
-//     callback when pkg:golang/stdlib is not requested,
 //   - drops parameterless EntryCall envelopes, and
 //   - applies graphfrag's lossless 1.22 elisions (DerivedFunctionNames,
 //     DerivedTargetNames, ImplicitSourceFiles, SharedEntryCalls) which the
@@ -375,9 +283,8 @@ func applicationWireRequest(request *ApplicationReachabilityRequest) *Applicatio
 		sites.SchemaVersion = "graph-fragment-1.42"
 	}
 
-	pruneGoStdlib := canPruneGoStdlibCalls(request)
-	calls, activeCallers := projectWireExternalCalls(sites.ExternalCalls, pruneGoStdlib)
-	fns, fnFile := projectWireFunctions(sites.Functions, activeCallers, pruneGoStdlib && len(calls) != len(sites.ExternalCalls))
+	calls := projectWireExternalCalls(sites.ExternalCalls)
+	fns, fnFile := projectWireFunctions(sites.Functions)
 
 	if len(fns) > 0 {
 		sites.ScanMetadata.DerivedFunctionNames = graphfrag.ElideFunctionNames(fns)
@@ -393,6 +300,29 @@ func applicationWireRequest(request *ApplicationReachabilityRequest) *Applicatio
 	sites.ScanMetadata.ExternalCalls = len(calls)
 	wire.CallSites = &sites
 	return &wire
+}
+
+// applicationRequestOverheadBytes returns the marshaled size of request's
+// fixed part (Dependencies, ConditionedRules, Supertypes, ServiceProviders)
+// with empty Functions and ExternalCalls.
+func applicationRequestOverheadBytes(request *ApplicationReachabilityRequest) int {
+	if request == nil {
+		return 0
+	}
+	base := *request
+	if request.CallSites != nil {
+		sites := *request.CallSites
+		sites.Functions = nil
+		sites.ExternalCalls = nil
+		sites.ScanMetadata.FunctionCount = 0
+		sites.ScanMetadata.ExternalCalls = 0
+		base.CallSites = &sites
+	}
+	b, err := json.Marshal(&base)
+	if err != nil {
+		return 0
+	}
+	return len(b)
 }
 
 func (c *Client) applicationRequestLimits() (maxBytes, maxCallSites int) {
@@ -422,10 +352,19 @@ func (c *Client) ApplicationReachability(ctx context.Context, request *Applicati
 	if err := CheckBaseURL(c.baseURL, c.allowHTTP); err != nil {
 		return nil, err
 	}
-	return c.sendApplicationReachability(ctx, request)
+	budget := &batchBudget{
+		overheadBytes: applicationRequestOverheadBytes(request),
+		remaining:     maxApplicationRequestBatches,
+	}
+	return c.sendApplicationReachability(ctx, request, budget)
 }
 
-func (c *Client) sendApplicationReachability(ctx context.Context, request *ApplicationReachabilityRequest) (*ApplicationReachability, error) {
+type batchBudget struct {
+	overheadBytes int
+	remaining     int
+}
+
+func (c *Client) sendApplicationReachability(ctx context.Context, request *ApplicationReachabilityRequest, budget *batchBudget) (*ApplicationReachability, error) {
 	wire := applicationWireRequest(request)
 	payload, err := json.Marshal(wire)
 	if err != nil {
@@ -433,15 +372,13 @@ func (c *Client) sendApplicationReachability(ctx context.Context, request *Appli
 	}
 	maxBytes, maxCalls := c.applicationRequestLimits()
 	wireCalls := externalCallCount(wire)
-	if (len(payload) > maxBytes || wireCalls > maxCalls) && wireCalls > 1 {
-		batches := max((len(payload)+maxBytes-1)/maxBytes, (wireCalls+maxCalls-1)/maxCalls, 2)
-		batches = min(batches, wireCalls)
+	if batches := proactiveBatchCount(len(payload), wireCalls, maxBytes, maxCalls, budget); batches > 1 {
 		log.Info().
 			Int("payload_bytes", len(payload)).
 			Int("external_calls", wireCalls).
 			Int("batches", batches).
 			Msg("Splitting large application reachability request into call-site batches")
-		return c.sendSplitApplicationReachability(ctx, request, batches)
+		return c.sendSplitApplicationReachability(ctx, request, batches, budget)
 	}
 
 	url := c.baseURL + applicationReachabilityEndpoint
@@ -463,12 +400,12 @@ func (c *Client) sendApplicationReachability(ctx context.Context, request *Appli
 			log.Debug().Err(closeErr).Msg("Failed to close application reachability response")
 		}
 	}()
-	if resp.StatusCode == http.StatusRequestEntityTooLarge && externalCallCount(request) > 1 {
+	if resp.StatusCode == http.StatusRequestEntityTooLarge && canSplitAfter413(len(payload), externalCallCount(request), budget) {
 		log.Info().
 			Int("payload_bytes", len(payload)).
 			Int("external_calls", wireCalls).
 			Msg("Application reachability request returned HTTP 413; retrying in smaller call-site batches")
-		return c.sendSplitApplicationReachability(ctx, request, 2)
+		return c.sendSplitApplicationReachability(ctx, request, 2, budget)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, c.handleHTTPError(resp, url)
@@ -485,14 +422,51 @@ func (c *Client) sendApplicationReachability(ctx context.Context, request *Appli
 	return &answer, nil
 }
 
-func (c *Client) sendSplitApplicationReachability(ctx context.Context, request *ApplicationReachabilityRequest, batches int) (*ApplicationReachability, error) {
+func proactiveBatchCount(payloadBytes, callCount, maxBytes, maxCalls int, budget *batchBudget) int {
+	if callCount <= 1 || budget.remaining <= 1 {
+		return 1
+	}
+	if payloadBytes <= maxBytes && callCount <= maxCalls {
+		return 1
+	}
+	var byteBatches int
+	if payloadBytes > maxBytes {
+		avail := maxBytes - budget.overheadBytes
+		if avail <= 0 {
+			// Fixed overhead alone exceeds the wire budget; splitting call
+			// sites cannot make a batch fit, so let the request surface 413.
+			return 1
+		}
+		callsBytes := max(payloadBytes-budget.overheadBytes, 1)
+		byteBatches = (callsBytes + avail - 1) / avail
+	}
+	callBatches := 0
+	if callCount > maxCalls {
+		callBatches = (callCount + maxCalls - 1) / maxCalls
+	}
+	batches := max(byteBatches, callBatches, 2)
+	return min(batches, callCount, budget.remaining)
+}
+
+func canSplitAfter413(payloadBytes, callCount int, budget *batchBudget) bool {
+	if callCount <= 1 || budget.remaining <= 1 {
+		return false
+	}
+	// If the fixed overhead (Dependencies + ConditionedRules) already accounts
+	// for virtually the entire rejected body, splitting call_sites cannot fix
+	// the 413.
+	return payloadBytes-budget.overheadBytes > 256
+}
+
+func (c *Client) sendSplitApplicationReachability(ctx context.Context, request *ApplicationReachabilityRequest, batches int, budget *batchBudget) (*ApplicationReachability, error) {
 	chunks := splitApplicationRequest(request, batches)
 	if len(chunks) <= 1 {
 		return nil, NewHTTPError(http.StatusRequestEntityTooLarge, "Request body too large", c.baseURL+applicationReachabilityEndpoint)
 	}
+	budget.remaining -= len(chunks) - 1
 	answers := make([]*ApplicationReachability, 0, len(chunks))
 	for _, chunk := range chunks {
-		ans, err := c.sendApplicationReachability(ctx, chunk)
+		ans, err := c.sendApplicationReachability(ctx, chunk, budget)
 		if err != nil {
 			return nil, err
 		}
@@ -531,14 +505,14 @@ func partitionExternalCalls(calls []graphfrag.GraphFragmentExternal, batches int
 
 func packCallerGroups(groups [][]graphfrag.GraphFragmentExternal, totalCalls, batches int) [][]graphfrag.GraphFragmentExternal {
 	target := (totalCalls + batches - 1) / batches
-	var out [][]graphfrag.GraphFragmentExternal
-	var current []graphfrag.GraphFragmentExternal
+	out := make([][]graphfrag.GraphFragmentExternal, 0, batches)
+	current := make([]graphfrag.GraphFragmentExternal, 0, target)
 	for i, g := range groups {
 		remainingGroups := len(groups) - i
 		remainingBatches := batches - len(out)
 		if len(current) > 0 && (len(current)+len(g) > target || remainingGroups < remainingBatches) && len(out) < batches-1 {
 			out = append(out, current)
-			current = nil
+			current = make([]graphfrag.GraphFragmentExternal, 0, target)
 		}
 		current = append(current, g...)
 	}
@@ -647,7 +621,10 @@ type mergedDepState struct {
 
 func (ds *mergedDepState) addDependency(d *ApplicationDependencyAnswer) {
 	ds.dep.Direct = ds.dep.Direct || d.Direct
-	if ds.dep.InfoCode != componentReady && d.InfoCode == componentReady {
+	// A dependency's answer is complete only when every batch answered READY:
+	// preserve any non-READY code so downstream merging and offline fallback
+	// do not treat verdicts omitted by an incomplete batch as unreachable.
+	if ds.dep.InfoCode == componentReady && d.InfoCode != componentReady {
 		ds.dep.InfoCode = d.InfoCode
 		ds.dep.InfoMessage = d.InfoMessage
 	}
@@ -732,7 +709,7 @@ func mergeApplicationReachabilityAnswers(answers []*ApplicationReachability) *Ap
 		if merged.RulesVersion == "" {
 			merged.RulesVersion = ans.RulesVersion
 		}
-		if merged.InfoCode != componentReady && ans.InfoCode == componentReady {
+		if merged.InfoCode == componentReady && ans.InfoCode != componentReady {
 			merged.InfoCode = ans.InfoCode
 			merged.InfoMessage = ans.InfoMessage
 		}

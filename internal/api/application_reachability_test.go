@@ -226,12 +226,12 @@ func TestApplicationWireRequest_SlimsAndRoundTripsWithoutMutation(t *testing.T) 
 					EntryCall:          origEntry,
 				},
 				{
-					// Non-callback Go stdlib call is pruned.
-					CallerKey:  "example.com/app.onlySync",
-					TargetKey:  "sync.(*Mutex).Lock",
-					Resolution: string(graphfrag.ResolutionExact),
-					Line:       20,
-					EntryCall:  &graphfrag.GraphFragmentCallSite{Line: 20},
+					CallerKey:          "example.com/app.onlySync",
+					TargetKey:          "sync.(*Mutex).Lock",
+					TargetFunctionName: "sync.*Mutex.Lock",
+					Resolution:         string(graphfrag.ResolutionExact),
+					Line:               20,
+					EntryCall:          &graphfrag.GraphFragmentCallSite{Line: 20},
 				},
 				{
 					// Stdlib callback call must be kept.
@@ -250,11 +250,14 @@ func TestApplicationWireRequest_SlimsAndRoundTripsWithoutMutation(t *testing.T) 
 	if origLoc.FilePath != "cmd/app/main.go" || len(req.CallSites.Functions[0].ReturnSources) != 1 || len(req.CallSites.ExternalCalls) != 4 {
 		t.Fatalf("applicationWireRequest mutated input request")
 	}
-	if len(wire.CallSites.ExternalCalls) != 3 {
-		t.Fatalf("external calls = %d, want 3 (sync.Mutex.Lock pruned, fmt.Sprintf kept)", len(wire.CallSites.ExternalCalls))
+	if len(wire.CallSites.ExternalCalls) != 4 {
+		t.Fatalf("external calls = %d, want 4 (lossless projection keeps all calls)", len(wire.CallSites.ExternalCalls))
 	}
-	if len(wire.CallSites.Functions) != 1 {
-		t.Fatalf("functions = %d, want 1 (caller with only pruned call dropped)", len(wire.CallSites.Functions))
+	if len(wire.CallSites.Functions) != 2 {
+		t.Fatalf("functions = %d, want 2", len(wire.CallSites.Functions))
+	}
+	if wire.CallSites.ExternalCalls[2].EntryCall != nil || wire.CallSites.ExternalCalls[3].EntryCall != nil {
+		t.Fatalf("expected parameterless entry_call envelopes to be omitted on wire")
 	}
 	if !wire.CallSites.ScanMetadata.DerivedFunctionNames || !wire.CallSites.ScanMetadata.DerivedTargetNames ||
 		!wire.CallSites.ScanMetadata.ImplicitSourceFiles || !wire.CallSites.ScanMetadata.SharedEntryCalls {
@@ -398,5 +401,118 @@ func TestApplicationReachability_ProactiveSplitOverByteBudget(t *testing.T) {
 	}
 	if answer.Summary.Reachable != 1 || answer.Summary.Unknown != 1 {
 		t.Errorf("summary = %+v, want 1 reachable / 1 unknown", answer.Summary)
+	}
+}
+
+func TestApplicationReachability_FailsFastWhenFixedOverheadExceedsLimit(t *testing.T) {
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+		http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
+	}))
+	defer srv.Close()
+
+	// Many dependencies dominate payload size; call sites are tiny.
+	deps := make([]ApplicationDependency, 40)
+	for i := range deps {
+		deps[i] = ApplicationDependency{
+			Purl:    "pkg:golang/example.com/very-long-dependency-module-name-" + string(rune('a'+i%26)) + "/" + string(rune('a'+(i/26)%26)),
+			Version: "v1.2.3",
+			Direct:  true,
+		}
+	}
+	client := NewClientWithHTTPClient(srv.URL, "test-key", srv.Client(), WithAllowHTTP(true))
+	req := &ApplicationReachabilityRequest{
+		SchemaVersion: ApplicationReachabilitySchemaVersion,
+		Dependencies:  deps,
+		CallSites: &graphfrag.GraphFragmentExport{
+			SchemaVersion: graphfrag.SchemaVersion,
+			ExternalCalls: []graphfrag.GraphFragmentExternal{
+				{CallerKey: "a", TargetKey: "b", Resolution: string(graphfrag.ResolutionExact)},
+				{CallerKey: "c", TargetKey: "d", Resolution: string(graphfrag.ResolutionExact)},
+			},
+		},
+	}
+
+	if _, err := client.ApplicationReachability(context.Background(), req); err == nil {
+		t.Fatal("expected HTTP 413 error")
+	}
+	if requests != 1 {
+		t.Errorf("requests = %d, want 1 (should fail fast without splitting when fixed overhead dominates)", requests)
+	}
+}
+
+func TestApplicationReachability_MixedBatchInfoCodePreservesNonReady(t *testing.T) {
+	batch := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		batch++
+		w.Header().Set("Content-Type", "application/json")
+		if batch == 1 {
+			_, _ = w.Write([]byte(`{
+				"schema_version": "1",
+				"info_code": "PROCESSING",
+				"info_message": "still mining",
+				"dependencies": [{
+					"purl": "pkg:golang/example.com/dep",
+					"version": "v1.0.0",
+					"direct": true,
+					"info_code": "PROCESSING",
+					"info_message": "still mining"
+				}]
+			}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{
+			"schema_version": "1",
+			"info_code": "READY",
+			"dependencies": [{
+				"purl": "pkg:golang/example.com/dep",
+				"version": "v1.0.0",
+				"direct": true,
+				"info_code": "READY",
+				"findings": [{
+					"file_path": "example.com/dep@v1.0.0/hash.go",
+					"language": "go",
+					"cryptographic_assets": [{
+						"finding_id": "f1",
+						"start_line": 10,
+						"end_line": 10,
+						"match": "md5.New()",
+						"rules": [{"id": "go.md5"}],
+						"reachability": "unreachable"
+					}]
+				}]
+			}]
+		}`))
+	}))
+	defer srv.Close()
+
+	client := NewClientWithHTTPClient(srv.URL, "test-key", srv.Client(), WithAllowHTTP(true))
+	client.maxApplicationRequestBytes = 400
+	req := &ApplicationReachabilityRequest{
+		SchemaVersion: ApplicationReachabilitySchemaVersion,
+		Dependencies:  []ApplicationDependency{{Purl: "pkg:golang/example.com/dep", Version: "v1.0.0", Direct: true}},
+		CallSites: &graphfrag.GraphFragmentExport{
+			SchemaVersion: graphfrag.SchemaVersion,
+			Functions: []graphfrag.GraphFragmentFunction{
+				{Key: "app.veryLongCallerNameOneForBatchSplit"},
+				{Key: "app.veryLongCallerNameTwoForBatchSplit"},
+			},
+			ExternalCalls: []graphfrag.GraphFragmentExternal{
+				{CallerKey: "app.veryLongCallerNameOneForBatchSplit", TargetKey: "example.com/dep.FirstLongFunctionName", Resolution: string(graphfrag.ResolutionExact)},
+				{CallerKey: "app.veryLongCallerNameTwoForBatchSplit", TargetKey: "example.com/dep.SecondLongFunctionName", Resolution: string(graphfrag.ResolutionExact)},
+			},
+		},
+	}
+
+	answer, err := client.ApplicationReachability(context.Background(), req)
+	if err != nil {
+		t.Fatalf("ApplicationReachability: %v", err)
+	}
+	if answer.InfoCode != "PROCESSING" {
+		t.Errorf("merged envelope InfoCode = %q, want PROCESSING", answer.InfoCode)
+	}
+	if len(answer.Dependencies) != 1 || answer.Dependencies[0].InfoCode != "PROCESSING" {
+		t.Fatalf("merged dependency InfoCode = %+v, want PROCESSING", answer.Dependencies)
 	}
 }

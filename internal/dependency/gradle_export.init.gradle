@@ -200,12 +200,34 @@ void exportModel(gradle) {
         }
     }
 
-    def repoProjects = root.allprojects.findAll { !it.repositories.isEmpty() }
+    def repositorySignature = { Project project ->
+        if (project == null || project.repositories.isEmpty()) {
+            return ''
+        }
+        return project.repositories.collect { repo ->
+            def url = repo.hasProperty('url') && repo.url != null ? repo.url.toString() : ''
+            return repo.class.name + ':' + (url ?: repo.name)
+        }.sort().join('\u0000')
+    }
+    Map<String, String> repoSigByPath = [:]
+    def uniqueRepoProjects = []
+    Set<String> seenRepoSigs = new LinkedHashSet<>()
+    root.allprojects.each { p ->
+        def sig = repositorySignature(p)
+        repoSigByPath[p.path] = sig
+        if (sig && seenRepoSigs.add(sig)) {
+            uniqueRepoProjects << p
+        }
+    }
     dependenciesByKey.values().each { dep ->
         File sourceJar = null
-        Set<String> tried = new LinkedHashSet<>()
+        Set<String> triedRepoSigs = new LinkedHashSet<>()
         def tryProject = { Project candidate ->
-            if (sourceJar != null || candidate == null || candidate.repositories.isEmpty() || !tried.add(candidate.path)) {
+            if (sourceJar != null || candidate == null) {
+                return
+            }
+            def sig = repoSigByPath[candidate.path]
+            if (!sig || !triedRepoSigs.add(sig)) {
                 return
             }
             sourceJar = resolveSourceJar(candidate, dep.module, dep.version)
@@ -214,7 +236,7 @@ void exportModel(gradle) {
             tryProject(projectByPath[path])
         }
         tryProject(root)
-        repoProjects.each { candidate ->
+        uniqueRepoProjects.each { candidate ->
             tryProject(candidate)
         }
         dep.sourceArchivePath = sourceJar != null ? sourceJar.absolutePath : ''
