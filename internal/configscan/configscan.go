@@ -1,5 +1,18 @@
 // Copyright (C) 2026 SCANOSS.COM
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-only
+//
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License
+// as published by the Free Software Foundation; version 2.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program; if not, write to the Free Software
+// Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
 
 // Package configscan reports the cryptography configuration files,
 // certificates and keys declare. Detectors name algorithms only: their PQC
@@ -34,11 +47,7 @@ var Patterns = []configfile.Pattern{
 	{Glob: "**/*.key", Format: configfile.FormatPEM},
 	{Glob: "**/*.der", Format: configfile.FormatDER},
 	{Glob: "**/openssl*.cnf", Format: configfile.FormatOpenSSL},
-	{Glob: "**/postgresql.conf", Format: configfile.FormatPostgreSQL},
-	{Glob: "**/postgresql.auto.conf", Format: configfile.FormatPostgreSQL},
-	{Glob: "**/postgres*.conf", Format: configfile.FormatPostgreSQL},
-	{Glob: "**/nginx.conf", Format: configfile.FormatNginx},
-	// The directory decides before the file name: nginx/conf.d/ssl.conf is nginx.
+	// The directory decides before the file name: nginx/conf.d/postgres-proxy.conf is nginx.
 	{Glob: "**/nginx/**/*.conf", Format: configfile.FormatNginx},
 	{Glob: "**/nginx/sites-available/*", Format: configfile.FormatNginx},
 	{Glob: "**/nginx/sites-enabled/*", Format: configfile.FormatNginx},
@@ -46,14 +55,19 @@ var Patterns = []configfile.Pattern{
 	{Glob: "**/httpd/**/*.conf", Format: configfile.FormatApache},
 	{Glob: "**/apache/**/*.conf", Format: configfile.FormatApache},
 	{Glob: "**/postgresql/**/*.conf", Format: configfile.FormatPostgreSQL},
+	{Glob: "**/nginx.conf", Format: configfile.FormatNginx},
+	{Glob: "**/postgresql.conf", Format: configfile.FormatPostgreSQL},
+	{Glob: "**/postgresql.auto.conf", Format: configfile.FormatPostgreSQL},
+	// A product in the name decides before a generic suffix: nginx-default.conf is nginx.
+	{Glob: "**/*nginx*.conf", Format: configfile.FormatNginx},
 	{Glob: "**/httpd*.conf", Format: configfile.FormatApache},
 	{Glob: "**/apache*.conf", Format: configfile.FormatApache},
+	{Glob: "**/postgres*.conf", Format: configfile.FormatPostgreSQL},
 	{Glob: "**/*default-ssl.conf", Format: configfile.FormatApache},
 	{Glob: "**/*default-ssl", Format: configfile.FormatApache},
 	{Glob: "**/*-default.conf", Format: configfile.FormatApache},
 	{Glob: "**/sites-available/*.conf", Format: configfile.FormatApache},
 	{Glob: "**/sites-enabled/*.conf", Format: configfile.FormatApache},
-	{Glob: "**/*nginx*.conf", Format: configfile.FormatNginx},
 	{Glob: "**/default.conf", Format: configfile.FormatNginx},
 	// Any other .conf is read by what it holds: ssl.conf and conf.d/ are used
 	// by both Apache and nginx.
@@ -90,6 +104,10 @@ func scanPatterns() []configfile.Pattern {
 	// An extensionless certificate beside the sites, such as fullchain.
 	patterns = append(patterns, configfile.Pattern{Glob: "**/nginx/sites-*/*", Format: configfile.FormatPEM, Sniff: "-----BEGIN "})
 	patterns = append(patterns, Patterns...)
+	// Prose quotes certificates as examples.
+	for _, ext := range []string{"md", "rst", "txt"} {
+		patterns = append(patterns, configfile.Pattern{Glob: "**/*." + ext})
+	}
 	for _, ext := range sortedKeys(sourceExt) {
 		patterns = append(patterns, configfile.Pattern{Glob: "**/*" + ext})
 	}
@@ -206,7 +224,8 @@ func toAsset(target string, e configfile.Entry, d declared, lines map[string][]s
 		},
 		Source: "direct",
 	}
-	if e.Line > 0 {
+	// A column only where the value sits on one line and its column is known.
+	if e.Line > 0 && e.Column > 0 && !strings.Contains(e.Value, "\n") {
 		a.StartCol = e.Column
 		a.EndCol = e.Column + len(e.Value)
 	}

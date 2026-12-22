@@ -1,11 +1,22 @@
 // Copyright (C) 2026 SCANOSS.COM
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-only
+//
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License
+// as published by the Free Software Foundation; version 2.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program; if not, write to the Free Software
+// Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
 
 package configscan
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -44,23 +55,15 @@ func certPEM(t *testing.T, signer any, pub any) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
-func TestSignatureKeyLengthOnlyWhenItsOwnKeySigns(t *testing.T) {
+// The key size belongs to the public key: the signature never carries one.
+func TestSignatureCarriesNoKeyLength(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	own := objectAssets(t, certPEM(t, key, &key.PublicKey))
-	if own[RuleX509Signature]["algorithmName"] != "SHA256-RSA" || own[RuleX509Signature]["keyLength"] != "2048" || own[RuleX509PublicKey]["materialSize"] != "2048" {
-		t.Errorf("self-signed: %v %v", own[RuleX509Signature], own[RuleX509PublicKey])
-	}
-	// Same subject and issuer, signed by another key: its size is not the signature's.
-	issued := objectAssets(t, certPEM(t, other, &key.PublicKey))
-	if l, ok := issued[RuleX509Signature]["keyLength"]; ok || issued[RuleX509PublicKey]["materialSize"] != "2048" {
-		t.Errorf("self-issued: keyLength %q, public key %v", l, issued[RuleX509PublicKey])
+	got := objectAssets(t, certPEM(t, key, &key.PublicKey))
+	if l, ok := got[RuleX509Signature]["keyLength"]; ok || got[RuleX509Signature]["algorithmName"] != "SHA256-RSA" || got[RuleX509PublicKey]["materialSize"] != "2048" {
+		t.Errorf("keyLength %q; %v %v", l, got[RuleX509Signature], got[RuleX509PublicKey])
 	}
 }
 

@@ -13,7 +13,7 @@
     "version": {
       "const": "1.12",
       "type": "string",
-      "description": "Version of the interim report schema (e.g., \"1.11\")",
+      "description": "Version of the interim report schema (e.g., \"1.12\")",
       "examples": [
         "1.12",
         "1.11",
@@ -112,7 +112,8 @@
       "required": [
         "match",
         "status",
-        "metadata"
+        "metadata",
+        "origin"
       ],
       "properties": {
         "start_line": {

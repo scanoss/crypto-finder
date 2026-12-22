@@ -1,5 +1,18 @@
 // Copyright (C) 2026 SCANOSS.COM
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-only
+//
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License
+// as published by the Free Software Foundation; version 2.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program; if not, write to the Free Software
+// Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
 
 package configscan
 
@@ -88,30 +101,32 @@ var name = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]*$`)
 // optional (?) or key-share (*) and tuples them with /; a removed (-) group,
 // a keyword (DEFAULT) or nginx's auto names nothing in use.
 func groups(product, key string, list []string) []declared {
-	var out []declared
-	hybrid := false
-	for _, item := range list {
-		for _, n := range strings.Split(item, "/") {
-			if f, ok := pqcdataset.ResolveTLSGroup(strings.TrimLeft(strings.TrimSpace(n), "?*")); ok && f.PQCStatus == pqcdataset.Hybrid {
-				hybrid = true
-			}
-		}
-	}
+	var enabled []string
 	for _, item := range list {
 		for _, n := range strings.Split(item, "/") {
 			n = strings.TrimLeft(strings.TrimSpace(n), "?*")
 			if !name.MatchString(n) || strings.EqualFold(n, "auto") || strings.ToUpper(n) == n && !strings.ContainsAny(n, "0123456789") {
 				continue
 			}
-			md := map[string]string{"assetType": "algorithm", "algorithmPrimitive": "key-agree", "algorithmName": n}
-			// A classical group listed beside a hybrid is the fallback for
-			// peers without post-quantum support.
-			if f, ok := pqcdataset.ResolveTLSGroup(n); hybrid && (!ok || f.PQCStatus != pqcdataset.Hybrid) {
-				md["hybridOffered"] = "true"
-			}
-			out = append(out, declared{rule: rule(product, key, whatGroup), message: "TLS key exchange group declared in configuration",
-				metadata: md})
+			enabled = append(enabled, n)
 		}
+	}
+	hybrid := false
+	for _, n := range enabled {
+		if f, ok := pqcdataset.ResolveTLSGroup(n); ok && f.PQCStatus == pqcdataset.Hybrid {
+			hybrid = true
+		}
+	}
+	var out []declared
+	for _, n := range enabled {
+		md := map[string]string{"assetType": "algorithm", "algorithmPrimitive": "key-agree", "algorithmName": n}
+		// A classical group listed beside an enabled hybrid is the fallback
+		// for peers without post-quantum support.
+		if f, ok := pqcdataset.ResolveTLSGroup(n); hybrid && (!ok || f.PQCStatus != pqcdataset.Hybrid) {
+			md["hybridOffered"] = "true"
+		}
+		out = append(out, declared{rule: rule(product, key, whatGroup), message: "TLS key exchange group declared in configuration",
+			metadata: md})
 	}
 	return out
 }
@@ -156,7 +171,8 @@ func suites(product, key string, names []string) []declared {
 	var out []declared
 	for _, n := range names {
 		_, isProtocol := protocolVersions[strings.ToLower(n)]
-		if !name.MatchString(n) || isProtocol || isSelector(n) || strings.ToUpper(n) == n && !strings.ContainsAny(n, "_-") {
+		// A fragment (ECDHE-RSA) is no suite: it names part of what many select.
+		if !name.MatchString(n) || isProtocol || isSelector(n) || !pqcdataset.IsTLSSuite(n) {
 			continue
 		}
 		out = append(out, declared{rule: rule(product, key, whatCipherSuite), message: "TLS cipher suite declared in configuration",

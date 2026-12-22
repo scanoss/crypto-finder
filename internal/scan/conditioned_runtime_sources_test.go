@@ -280,6 +280,11 @@ func TestRuntimeSourceReportMatchesSchema(t *testing.T) {
 	report := materializeRuntimeCase(t, graph, "java", dir, writeConditionedRules(t, javaSignatureRules), tt, "java.sig.dynamic", "java", "java.security.Signature.getInstance")
 	report.Version = entities.InterimFormatVersion
 	report.Tool.Name, report.Tool.Version = "crypto-finder", "test"
+	for i := range report.Findings { // a scan stamps the origin before writing
+		for j := range report.Findings[i].CryptographicAssets {
+			report.Findings[i].CryptographicAssets[j].Origin = entities.OriginCode
+		}
+	}
 	prepared, err := oid.NewDefaultResolver().PrepareReport(report)
 	if err != nil {
 		t.Fatalf("prepare report: %v", err)

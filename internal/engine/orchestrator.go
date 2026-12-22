@@ -22,11 +22,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/scanoss/crypto-finder/internal/configscan"
-
 	"github.com/rs/zerolog/log"
 	"github.com/scanoss/reach/language"
 
+	"github.com/scanoss/crypto-finder/internal/configscan"
 	"github.com/scanoss/crypto-finder/internal/entities"
 	"github.com/scanoss/crypto-finder/internal/failure"
 	"github.com/scanoss/crypto-finder/internal/rules"
