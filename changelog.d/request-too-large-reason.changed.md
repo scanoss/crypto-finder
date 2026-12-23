@@ -1,1 +1,0 @@
-- When the SCANOSS API refuses an ecosystem's `--scan-dependencies` request with HTTP 413, the `dependencies` progress event lists that ecosystem in `ecosystems_skipped` with reason `request_too_large` instead of `resolution_failed`. The `error_code` stays `dependency_resolution_failed`.
