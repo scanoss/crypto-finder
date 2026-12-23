@@ -59,3 +59,5 @@ The reach engine v2 replaced the local dependency pipeline with application reac
 ## Amendment: a failed ecosystem keeps the others (2026-12-01)
 
 With several dependency ecosystems, one whose dependency scan fails (its application reachability request refused, for example) no longer fails the `dependencies` phase while another succeeds, whether it is the primary ecosystem or not. The completed event lists it in `ecosystems_skipped` with reason `resolution_failed` and, as an optional field added within v1, the failure's `error_code`; `ecosystems` lists only those that succeeded, and the counters add up only theirs. `ecosystems_skipped` is written on every completed `dependencies` event, empty when no ecosystem failed. When every ecosystem fails the phase fails as before, and a canceled or expired scan fails it at once.
+
+An ecosystem whose request the API refuses with HTTP 413 is listed with reason `request_too_large` instead (2026-12-23), so a consumer does not report a size limit as a dependency that failed to resolve. Its `error_code` stays `dependency_resolution_failed`.
