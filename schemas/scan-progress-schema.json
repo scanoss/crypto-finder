@@ -97,7 +97,7 @@
           "items": {"type": "string", "minLength": 1}
         },
         "ecosystems_skipped": {
-          "description": "On a completed dependencies event, the ecosystems the phase saw in the target but did not resolve, sorted by ecosystem, each with a dependency skip reason (an open set like reason): resolution_failed is an ecosystem whose dependency scan failed while another ecosystem's succeeded. Empty when none was. Absent means not reported.",
+          "description": "On a completed dependencies event, the ecosystems the phase saw in the target but did not resolve, sorted by ecosystem, each with a dependency skip reason (an open set like reason): resolution_failed is an ecosystem whose dependency scan failed while another ecosystem's succeeded; request_too_large is one whose request the SCANOSS API refused with HTTP 413. Empty when none was. Absent means not reported.",
           "type": "array",
           "items": {
             "type": "object",
@@ -107,7 +107,7 @@
               "ecosystem": {"type": "string", "minLength": 1},
               "reason": {"type": "string", "minLength": 1},
               "error_code": {
-                "description": "For reason resolution_failed, the failure code of the ecosystem's failed dependency scan. Absent means not reported.",
+                "description": "For reasons resolution_failed and request_too_large, the failure code of the ecosystem's failed dependency scan. Absent means not reported.",
                 "type": "string",
                 "minLength": 1
               }

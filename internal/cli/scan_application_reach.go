@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -55,6 +56,10 @@ const (
 	// depSkipResolutionFailed: an ecosystem's dependency scan failed while
 	// another ecosystem's succeeded (ecosystems_skipped).
 	depSkipResolutionFailed = "resolution_failed"
+	// depSkipRequestTooLarge: as depSkipResolutionFailed, but the ecosystem
+	// resolved and the API refused its request with HTTP 413, which splitting
+	// it did not avoid.
+	depSkipRequestTooLarge = "request_too_large"
 )
 
 var scanApplicationReachabilityMaxChains int
@@ -310,7 +315,8 @@ func planApplicationReachabilities(ctx context.Context, graphs *graphStore, targ
 // resolves every ecosystem with a manifest (#902).
 //
 // An ecosystem whose dependency scan fails leaves the report as it was and
-// is listed in the phase's ecosystems_skipped with reason resolution_failed:
+// is listed in the phase's ecosystems_skipped with reason resolution_failed,
+// or request_too_large when the API refused its request with HTTP 413:
 // the other ecosystems keep their findings, and the first that succeeds is
 // the primary result. When no ecosystem that sent a request succeeded, the
 // phase fails with the first ecosystem's error; a canceled or expired scan
@@ -408,6 +414,10 @@ func failedEcosystem(ecosystem string, err error) ecosystemSkip {
 	log.Warn().Err(err).Str("ecosystem", ecosystem).
 		Msg("The dependency scan of this ecosystem failed; its dependency findings are not reported, and the other ecosystems keep theirs")
 	entry := ecosystemSkip{Ecosystem: ecosystem, Reason: depSkipResolutionFailed}
+	var httpErr *api.HTTPError
+	if errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusRequestEntityTooLarge {
+		entry.Reason = depSkipRequestTooLarge
+	}
 	if structured, ok := failure.As(err); ok {
 		entry.ErrorCode = string(structured.Code)
 	}
