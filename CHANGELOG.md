@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Changed
+- A `--scan-dependencies` API request over 8 MiB is sent with `Content-Encoding: gzip` instead of being split into batches. Each batch repeated every dependency, so the API answered and counted the same dependencies several times, and a Python or Node finding no batch reached could only be reported `unknown`. A server that does not take gzip still gets the batches. A request is split by calls above 50,000, the server's limit, instead of 40,000.
 
 ## [1.9.1] - 2026-12-22
 ### Fixed

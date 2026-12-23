@@ -17,8 +17,11 @@
 package apiclient
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -283,6 +286,110 @@ func TestApplicationWireRequest_SlimsAndRoundTripsWithoutMutation(t *testing.T) 
 	}
 }
 
+// withoutGzip answers a gzip request as a server that does not take gzip does:
+// 400, as its body is not JSON.
+func withoutGzip(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Content-Encoding") != "" {
+			http.Error(w, "invalid JSON body", http.StatusBadRequest)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// packedRequest is a request of n calls, each from its own function, with one
+// Python dependency. It takes a few hundred bytes per call, less than a tenth
+// of it as gzip.
+func packedRequest(n int) *ApplicationReachabilityRequest {
+	sites := &graphfrag.GraphFragmentExport{SchemaVersion: graphfrag.SchemaVersion}
+	for i := range n {
+		caller := fmt.Sprintf("app.module.with_a_long_enough_name.function_%d", i)
+		sites.Functions = append(sites.Functions, graphfrag.GraphFragmentFunction{Key: caller, FilePath: "app/module/with_a_long_enough_name.py"})
+		sites.ExternalCalls = append(sites.ExternalCalls, graphfrag.GraphFragmentExternal{
+			CallerKey: caller, TargetKey: "cryptography.hazmat.primitives.hashes.MD5", Resolution: string(graphfrag.ResolutionExact),
+		})
+	}
+	return &ApplicationReachabilityRequest{
+		SchemaVersion: ApplicationReachabilitySchemaVersion,
+		Dependencies:  []ApplicationDependency{{Purl: "pkg:pypi/cryptography", Version: "42.0.0", Direct: true}},
+		CallSites:     sites,
+	}
+}
+
+// A request over the byte budget goes once, as gzip, with every call in it. A
+// server that does not take gzip gets the uncompressed batches, and is asked
+// with gzip only once. Batches of a gzip request over the call limit are gzip too.
+func TestApplicationReachability_GzipOverByteBudget(t *testing.T) {
+	const calls = 200
+	for _, tc := range []struct {
+		name       string
+		gzipStatus int // what the server answers a gzip request
+		maxCalls   int
+		gzips      int
+		plains     bool
+	}{
+		{name: "one gzip request", gzipStatus: http.StatusOK, gzips: 1},
+		{name: "over the call limit", gzipStatus: http.StatusOK, maxCalls: calls / 2, gzips: 2},
+		{name: "server reads gzip as JSON", gzipStatus: http.StatusBadRequest, gzips: 1, plains: true},
+		{name: "server refuses the encoding", gzipStatus: http.StatusUnsupportedMediaType, gzips: 1, plains: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const maxBytes = 8000
+			gzips, plains := 0, 0
+			seen := map[string]int{}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.ContentLength > maxBytes {
+					t.Errorf("a body of %d bytes, over the limit", r.ContentLength)
+				}
+				var body io.Reader = r.Body
+				if r.Header.Get("Content-Encoding") == "gzip" {
+					gzips++
+					if tc.gzipStatus != http.StatusOK {
+						http.Error(w, "no", tc.gzipStatus)
+						return
+					}
+					zr, err := gzip.NewReader(r.Body)
+					if err != nil {
+						t.Errorf("gzip body: %v", err)
+						return
+					}
+					body = zr
+				} else {
+					plains++
+				}
+				var req ApplicationReachabilityRequest
+				if err := json.NewDecoder(body).Decode(&req); err != nil {
+					t.Errorf("request: %v", err)
+					return
+				}
+				for i := range req.CallSites.ExternalCalls {
+					seen[req.CallSites.ExternalCalls[i].CallerKey]++
+				}
+				_, _ = w.Write([]byte(readyApplicationResponse))
+			}))
+			defer srv.Close()
+			client := NewClientWithHTTPClient(srv.URL, "test-key", srv.Client(), WithAllowHTTP(true))
+			client.maxApplicationRequestBytes = maxBytes
+			client.maxApplicationCallSites = tc.maxCalls
+
+			answer, err := client.ApplicationReachability(context.Background(), packedRequest(calls))
+			if err != nil {
+				t.Fatalf("ApplicationReachability: %v", err)
+			}
+			if gzips != tc.gzips || (plains > 1) != tc.plains || (!tc.plains && plains != 0) {
+				t.Errorf("%d gzip and %d uncompressed requests, want %d gzip, uncompressed batches: %v", gzips, plains, tc.gzips, tc.plains)
+			}
+			if len(seen) != calls {
+				t.Errorf("the server saw the calls of %d functions, want %d", len(seen), calls)
+			}
+			if answer.InfoCode != "READY" || answer.RequestBytes == 0 {
+				t.Errorf("answer = %s, %d bytes sent", answer.InfoCode, answer.RequestBytes)
+			}
+		})
+	}
+}
+
 func TestApplicationReachability_SplitsOn413AndMergesVerdicts(t *testing.T) {
 	requests := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -365,7 +472,7 @@ func TestApplicationReachability_SplitsOn413AndMergesVerdicts(t *testing.T) {
 
 func TestApplicationReachability_ProactiveSplitOverByteBudget(t *testing.T) {
 	requests := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(withoutGzip(func(w http.ResponseWriter, _ *http.Request) {
 		requests++
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(readyApplicationResponse))
@@ -444,7 +551,7 @@ func TestApplicationReachability_FailsFastWhenFixedOverheadExceedsLimit(t *testi
 
 func TestApplicationReachability_MixedBatchInfoCodePreservesNonReady(t *testing.T) {
 	batch := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(withoutGzip(func(w http.ResponseWriter, _ *http.Request) {
 		batch++
 		w.Header().Set("Content-Type", "application/json")
 		if batch == 1 {

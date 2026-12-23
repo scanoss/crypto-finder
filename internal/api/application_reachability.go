@@ -18,6 +18,7 @@ package apiclient
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -42,12 +43,12 @@ const (
 	// pinned dependency, with call chains when asked for.
 	maxApplicationResponseBytes = 1 << 30
 	// defaultMaxApplicationRequestBytes keeps each POST body safely below the
-	// API gateway request-size cap; larger call-site graphs are split into
-	// multiple batches and merged locally.
+	// API gateway request-size cap. A larger one is sent as gzip; for a server
+	// that does not take gzip it is split into call-site batches, merged locally.
 	defaultMaxApplicationRequestBytes = 8 << 20
-	// defaultMaxApplicationCallSites keeps each batch below the server's
-	// per-request external call cap (50,000).
-	defaultMaxApplicationCallSites = 40000
+	// defaultMaxApplicationCallSites is the server's default per-request
+	// external call cap.
+	defaultMaxApplicationCallSites = 50000
 	// maxApplicationRequestBatches caps how many call-site batches one
 	// ApplicationReachability call may fan out into (proactively or on 413)
 	// so an oversized fixed overhead (Dependencies + ConditionedRules) fails
@@ -347,9 +348,12 @@ func externalCallCount(req *ApplicationReachabilityRequest) int {
 }
 
 // ApplicationReachability sends the project's pinned closure and call sites to
-// the API and returns its verdict on every dependency finding. Requests that
-// exceed the wire budget or receive HTTP 413 are split across call-site batches
-// and merged locally. The outcome is in InfoCode; a non-200 status is an error.
+// the API and returns its verdict on every dependency finding. A request over
+// the wire budget is sent as gzip. One that is still too large, has more calls
+// than the server takes, or receives HTTP 413 is split across call-site batches
+// and merged locally: each batch carries every dependency, so the server
+// answers, and may charge, all of them again. The outcome is in InfoCode; a
+// non-200 status is an error.
 func (c *Client) ApplicationReachability(ctx context.Context, request *ApplicationReachabilityRequest) (*ApplicationReachability, error) {
 	if err := CheckBaseURL(c.baseURL, c.allowHTTP); err != nil {
 		return nil, err
@@ -364,6 +368,8 @@ func (c *Client) ApplicationReachability(ctx context.Context, request *Applicati
 type batchBudget struct {
 	overheadBytes int
 	remaining     int
+	// gzipRefused is set once the server answers that it cannot read gzip.
+	gzipRefused bool
 }
 
 func (c *Client) sendApplicationReachability(ctx context.Context, request *ApplicationReachabilityRequest, budget *batchBudget) (*ApplicationReachability, error) {
@@ -374,7 +380,11 @@ func (c *Client) sendApplicationReachability(ctx context.Context, request *Appli
 	}
 	maxBytes, maxCalls := c.applicationRequestLimits()
 	wireCalls := externalCallCount(wire)
-	if batches := proactiveBatchCount(len(payload), wireCalls, maxBytes, maxCalls, budget); batches > 1 {
+	body, encoding, err := encodeRequestBody(payload, maxBytes, budget.gzipRefused)
+	if err != nil {
+		return nil, err
+	}
+	if batches := proactiveBatchCount(len(body), wireCalls, maxBytes, maxCalls, budget); batches > 1 {
 		log.Info().
 			Int("payload_bytes", len(payload)).
 			Int("external_calls", wireCalls).
@@ -383,25 +393,22 @@ func (c *Client) sendApplicationReachability(ctx context.Context, request *Appli
 		return c.sendSplitApplicationReachability(ctx, request, batches, budget)
 	}
 
-	url := c.baseURL + applicationReachabilityEndpoint
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
+	resp, err := c.postApplicationReachability(ctx, body, encoding)
 	if err != nil {
-		return nil, fmt.Errorf("apiclient: create application reachability request: %w", err)
-	}
-	req.Header.Set(headerAPIKey, c.apiKey)
-	req.Header.Set(headerUserAgent, UserAgent())
-	req.Header.Set("Content-Type", "application/json")
-
-	// #nosec G704 -- URL is the configured API base URL plus a fixed endpoint.
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("apiclient: application reachability request: %w", err)
+		return nil, err
 	}
 	defer func() {
 		if closeErr := resp.Body.Close(); closeErr != nil {
 			log.Debug().Err(closeErr).Msg("Failed to close application reachability response")
 		}
 	}()
+	if encoding == encodingGzip && refusesGzip(resp.StatusCode) {
+		log.Info().
+			Int("status", resp.StatusCode).
+			Msg("The API does not take a gzip application reachability request; sending it uncompressed")
+		budget.gzipRefused = true
+		return c.sendApplicationReachability(ctx, request, budget)
+	}
 	if resp.StatusCode == http.StatusRequestEntityTooLarge && canSplitAfter413(len(payload), externalCallCount(request), budget) {
 		log.Info().
 			Int("payload_bytes", len(payload)).
@@ -410,18 +417,83 @@ func (c *Client) sendApplicationReachability(ctx context.Context, request *Appli
 		return c.sendSplitApplicationReachability(ctx, request, 2, budget)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, c.handleHTTPError(resp, url)
+		return nil, c.handleHTTPError(resp, c.baseURL+applicationReachabilityEndpoint)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxApplicationResponseBytes))
+	answerBody, err := io.ReadAll(io.LimitReader(resp.Body, maxApplicationResponseBytes))
 	if err != nil {
 		return nil, fmt.Errorf("apiclient: read application reachability response: %w", err)
 	}
 	var answer ApplicationReachability
-	if err := json.Unmarshal(body, &answer); err != nil {
+	if err := json.Unmarshal(answerBody, &answer); err != nil {
 		return nil, fmt.Errorf("apiclient: decode application reachability response: %w", err)
 	}
-	answer.RequestBytes, answer.ResponseBytes = len(payload), len(body)
+	answer.RequestBytes, answer.ResponseBytes = len(body), len(answerBody)
 	return &answer, nil
+}
+
+const encodingGzip = "gzip"
+
+// postApplicationReachability posts one body, with its Content-Encoding when
+// it has one. The caller closes the response.
+func (c *Client) postApplicationReachability(ctx context.Context, body []byte, encoding string) (*http.Response, error) {
+	url := c.baseURL + applicationReachabilityEndpoint
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("apiclient: create application reachability request: %w", err)
+	}
+	req.Header.Set(headerAPIKey, c.apiKey)
+	req.Header.Set(headerUserAgent, UserAgent())
+	req.Header.Set("Content-Type", "application/json")
+	if encoding != "" {
+		req.Header.Set("Content-Encoding", encoding)
+	}
+
+	// #nosec G704 -- URL is the configured API base URL plus a fixed endpoint.
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("apiclient: application reachability request: %w", err)
+	}
+	return resp, nil
+}
+
+// encodeRequestBody returns the body to send for payload and its
+// Content-Encoding: gzip for one over maxBytes that fits compressed, else
+// payload as is.
+func encodeRequestBody(payload []byte, maxBytes int, gzipRefused bool) (body []byte, encoding string, err error) {
+	if len(payload) <= maxBytes || gzipRefused {
+		return payload, "", nil
+	}
+	packed, err := gzipBytes(payload)
+	if err != nil {
+		return nil, "", fmt.Errorf("apiclient: compress application reachability request: %w", err)
+	}
+	if len(packed) > maxBytes {
+		return payload, "", nil
+	}
+	return packed, encodingGzip, nil
+}
+
+// refusesGzip reports whether status is how a server that does not take gzip
+// answers it: 415, or 400 from one that reads the body as JSON.
+func refusesGzip(status int) bool {
+	return status == http.StatusUnsupportedMediaType || status == http.StatusBadRequest
+}
+
+// gzipBytes compresses body at the fastest level: a call-site graph shrinks
+// about ten times with it, and little more with a slower one.
+func gzipBytes(body []byte) ([]byte, error) {
+	var out bytes.Buffer
+	zw, err := gzip.NewWriterLevel(&out, gzip.BestSpeed)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := zw.Write(body); err != nil {
+		return nil, err
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
 }
 
 func proactiveBatchCount(payloadBytes, callCount, maxBytes, maxCalls int, budget *batchBudget) int {
