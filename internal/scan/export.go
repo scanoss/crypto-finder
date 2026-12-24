@@ -1731,6 +1731,8 @@ func findingTraceFlags(
 		traced, depthLimited, guessed = refutedTraceFlags(ctx, containingFn, truncated, depthLimited, guessed)
 	case narrowed && traced:
 		guessed = guessed || valueRoutesGuessed(chains)
+	case !traced:
+		guessed = guessed || ctx.calledIndirectly(containingFn)
 	}
 	return traced, truncated, depthLimited, guessed
 }
@@ -1831,8 +1833,9 @@ func recordRouteCounts(ctx *exportBuildContext, fg *callGraphExportFinding, cont
 // recordUnresolvedReason says why a finding graph is incomplete. A finding
 // that could not be attributed carries its reason and its location. An
 // attributed one whose verdict is still unknown was cut by the depth limit
-// (traversal_truncated) or reached only through name_only edges
-// (unresolved_dispatch), and needs no location.
+// (traversal_truncated), or reached only through name_only edges or by a call
+// the C and C++ graphs do not hold (unresolved_dispatch), and needs no
+// location.
 func recordUnresolvedReason(ctx *exportBuildContext, fg *callGraphExportFinding, finding entities.Finding, asset entities.CryptographicAsset, reason string, guessed bool) {
 	switch {
 	case reason != "":

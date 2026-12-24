@@ -121,6 +121,7 @@ func singleExportContextSet(ctx *exportBuildContext) *exportContextSet {
 }
 
 func newCallGraphExportContextSet(result *engine.DepScanResult, findings []entities.Finding, options CallGraphExportOptions) *exportContextSet {
+	result = linkNativeGraph(result)
 	set := singleExportContextSet(newCallGraphExportBuildContext(result, findings, options))
 	if len(result.AdditionalEcosystems) == 0 {
 		return set
@@ -140,6 +141,7 @@ func newCallGraphExportContextSet(result *engine.DepScanResult, findings []entit
 		if extra.CallGraph == nil || extra.Ecosystem == "" || set.additional[extra.Ecosystem] != nil {
 			continue
 		}
+		extra = linkNativeGraph(extra)
 		routed := findingsInEcosystem(findings, extra.Ecosystem)
 		var ctx *exportBuildContext
 		if len(extra.Dependencies) > 0 {

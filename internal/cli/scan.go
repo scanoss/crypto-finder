@@ -678,6 +678,62 @@ func attachAdditionalEcosystemGraphs(graphs *graphStore, target string, report *
 	}
 }
 
+// attachNativeSiblingGraph builds the graph of the other of C and C++ for each
+// C or C++ graph of result, so that a function one language defines and only
+// the other calls has its callers. Without that graph the export follows the
+// calls of one language, as it does when the target holds a single one.
+func attachNativeSiblingGraph(graphs *graphStore, target string, report *entities.InterimReport, result *engine.DepScanResult, includeTests bool, skipMatcher skip.SkipMatcher) {
+	if result == nil {
+		return
+	}
+	for _, own := range append([]*engine.DepScanResult{result}, result.AdditionalEcosystems...) {
+		if own == nil || own.CallGraph == nil {
+			continue
+		}
+		var sibling string
+		switch own.Ecosystem {
+		case "c":
+			sibling = ecosystemCPP
+		case ecosystemCPP:
+			sibling = "c"
+		default:
+			continue
+		}
+		if !hasNativeSource(target, sibling) {
+			continue
+		}
+		other, err := buildStandaloneCallGraphResultForEcosystem(graphs, target, report, sibling, javaruntime.Config{}, includeTests, "", skipMatcher, true)
+		if err != nil {
+			log.Warn().Err(err).Str("ecosystem", sibling).Msg("Failed to build the call graph of the other C-family language; calls from it are not followed")
+			continue
+		}
+		own.NativeSibling = other.CallGraph
+	}
+}
+
+// hasNativeSource reports whether target holds a source file, not a header, of
+// the ecosystem, c or cpp. The graph builder applies the scan's exclusions.
+func hasNativeSource(target, ecosystem string) bool {
+	found := false
+	//nolint:errcheck // A directory that cannot be read has no source to build a graph from.
+	_ = filepath.WalkDir(target, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil //nolint:nilerr // Unreadable entries are skipped, as the builder skips them.
+		}
+		ext := strings.ToLower(filepath.Ext(path))
+		if ecosystem == ecosystemCPP {
+			found = isCPPSource(path) && !strings.HasPrefix(ext, ".h")
+		} else {
+			found = ext == ".c"
+		}
+		if found {
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return found
+}
+
 // prepareScanOIDProjection returns the only report used by OID projections.
 // All mutable finding identity and output-version state is finalized first.
 func prepareScanOIDProjection(report *entities.InterimReport, assignFindingIDs bool) (*oid.ResolvedReport, error) {
@@ -1412,6 +1468,7 @@ func runScan(cmd *cobra.Command, args []string) (runErr error) {
 		}
 		perf.Time("callgraph.additional_ecosystems", func() {
 			attachAdditionalEcosystemGraphs(graphs, target, report, callGraphResult, javaRuntime, scanIncludeTests, skipMatcher)
+			attachNativeSiblingGraph(graphs, target, report, callGraphResult, scanIncludeTests, skipMatcher)
 		})
 		exportSpan := perf.Start("export.callgraph")
 		exportStart := time.Now()

@@ -1,0 +1,1 @@
+- Call graphs recognize many more framework entry points (`github.com/scanoss/reach` v0.86.0), so more cryptography is traced back to the code that runs it.
