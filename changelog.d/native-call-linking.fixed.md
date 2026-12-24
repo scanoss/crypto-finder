@@ -1,3 +1,0 @@
-- With `--export-callgraph`, cryptography in a C or C++ function called only from another directory, from the other of the two languages, or through a macro no longer reads `unreachable`: the call is followed when a single function of the project has that name.
-- With `--export-callgraph`, a C or C++ function that no known call reaches reads `unknown` (`unresolved_dispatch`) instead of `unreachable` when it may be called through a function pointer or a virtual method, when several functions share its name, or when the project has no entry point.
-- In a project with both C and C++, findings in the files of the language the scan did not pick as the main one are traced too. They had no containing function.

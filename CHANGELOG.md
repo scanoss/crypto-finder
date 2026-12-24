@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-24
+### Changed
+- Call graphs recognize many more framework entry points (`github.com/scanoss/reach` v0.86.0), so more cryptography is traced back to the code that runs it.
+### Fixed
+- With `--export-callgraph`, cryptography in a C or C++ function called only from another directory, from the other of the two languages, or through a macro no longer reads `unreachable`: the call is followed when a single function of the project has that name.
+- With `--export-callgraph`, a C or C++ function that no known call reaches reads `unknown` (`unresolved_dispatch`) instead of `unreachable` when it may be called through a function pointer or a virtual method, when several functions share its name, or when the project has no entry point.
+- In a project with both C and C++, findings in the files of the language the scan did not pick as the main one are traced too. They had no containing function.
+
 ## [1.10.0] - 2026-12-23
 ### Changed
 - A `--scan-dependencies` API request over 8 MiB is sent with `Content-Encoding: gzip` instead of being split into batches. Each batch repeated every dependency, so the API answered and counted the same dependencies several times, and a Python or Node finding no batch reached could only be reported `unknown`. A server that does not take gzip still gets the batches. A request is split by calls above 50,000, the server's limit, instead of 40,000.
