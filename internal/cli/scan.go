@@ -720,11 +720,11 @@ func hasNativeSource(target, ecosystem string) bool {
 		if err != nil || d.IsDir() {
 			return nil //nolint:nilerr // Unreadable entries are skipped, as the builder skips them.
 		}
-		switch strings.ToLower(filepath.Ext(path)) {
-		case ".c":
-			found = ecosystem == "c"
-		case ".cc", ".cp", ".cpp", ".cxx", ".c++":
-			found = ecosystem == ecosystemCPP
+		ext := strings.ToLower(filepath.Ext(path))
+		if ecosystem == ecosystemCPP {
+			found = isCPPSource(path) && !strings.HasPrefix(ext, ".h")
+		} else {
+			found = ext == ".c"
 		}
 		if found {
 			return fs.SkipAll

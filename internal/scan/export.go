@@ -1677,7 +1677,6 @@ func buildFindingGraph(ctx *exportBuildContext, finding entities.Finding, asset 
 	attachChainExcerpts(ctx, fg.CallChains)
 	refuted := traced && chainsFilteredAway
 	traced, truncated, depthLimited, guessed := findingTraceFlags(ctx, containingFn, fg.CallChains, traced, refuted, chainsNarrowed)
-	guessed = guessed || (!traced && !refuted && ctx.calledIndirectly(containingFn))
 	applyLiveReachabilityState(&fg, containingFn, ctx, traced, truncated, depthLimited, guessed)
 	recordRouteCounts(ctx, &fg, containingFn, traced)
 	// The trace behind those counts is cached per containing function and
@@ -1732,6 +1731,8 @@ func findingTraceFlags(
 		traced, depthLimited, guessed = refutedTraceFlags(ctx, containingFn, truncated, depthLimited, guessed)
 	case narrowed && traced:
 		guessed = guessed || valueRoutesGuessed(chains)
+	case !traced:
+		guessed = guessed || ctx.calledIndirectly(containingFn)
 	}
 	return traced, truncated, depthLimited, guessed
 }
