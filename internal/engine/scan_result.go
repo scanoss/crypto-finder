@@ -68,6 +68,10 @@ type DepScanResult struct {
 	// graph of the target's own source and carries no dependencies. Entries
 	// carry no additional ecosystems of their own.
 	AdditionalEcosystems []*DepScanResult
+	// NativeSibling is the C++ graph of a target whose CallGraph is C, or the
+	// C graph of one whose CallGraph is C++. Nil when the target has no source
+	// in the other language. Only the call graph export reads it.
+	NativeSibling *callgraph.CallGraph
 }
 
 // resolveScanRoot resolves the scan root, reaching the module roots below it

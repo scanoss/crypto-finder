@@ -10,6 +10,7 @@ cryptography" or an `unknown` verdict as an error.
 |---|---|---|
 | Java, Python, Go, JavaScript, TypeScript, Rust, Ruby, C, C++ and C# only | `language_not_supported` (exit 1) for a target only in other languages | — |
 | Python and JavaScript verdicts often `unknown` | `unresolved_reason` `unresolved_dispatch` or `ambiguous_dispatch` ([below](#unknown-verdicts-are-common-on-dynamic-code)) | Treat `unknown` as possibly reachable |
+| C and C++ calls through function pointers and virtual methods | The graph does not hold them all, nor a call to a name several functions share, so a function only they reach reads `unknown`, reason `unresolved_dispatch` | Treat `unknown` as possibly reachable |
 | Dependency ecosystems: Java (Maven, Gradle), Python, Go, JavaScript/TypeScript (npm, yarn, pnpm locks), Rust (`Cargo.lock`, needs `cargo`), Ruby (`Gemfile.lock`), C# (NuGet lock or assets file, `packages.config`) | Dependency phase `skipped`, reason `ecosystem_not_supported` or `manifest_absent` | — |
 | npm package locked at several versions | Only the version the project loads (top-level `node_modules`, else declared directly, else most depended on, else highest semver; across a monorepo's locks, an installed version, else the highest semver) is requested; the others are in `deps_skipped_list`, reason `other_version_requested`, and a package only those require with reason `under_other_version` | — |
 | npm lock file of lockfileVersion 1 (npm 6) | Its module root is skipped with a warning (other roots resolve); with every lock version 1, npm dependencies `skipped`, reason `unsupported_lockfile`; other ecosystems are unaffected | Regenerate the lock with npm 7 or later |
@@ -51,7 +52,7 @@ The reasons the export gives:
 
 | `unresolved_reason` | Meaning |
 |---|---|
-| `unresolved_dispatch` | Every route to the finding crosses a call resolved by name only (no receiver type) |
+| `unresolved_dispatch` | Every route to the finding crosses a call resolved by name only (no receiver type), or no call to a C or C++ function was found and something may still call it |
 | `ambiguous_dispatch` | The project reaches the finding only through an interface call with several implementations in the closure |
 | `dependency_without_graph` | Every dependency path to the finding crosses a dependency with no graph |
 | `search_capped` | The search stopped at a limit before it could decide, or a Python or Node project was sent to the API in several requests and none of them reaches the finding |
