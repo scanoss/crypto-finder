@@ -92,7 +92,7 @@ func occurrenceKeyCandidates(result *engine.DepScanResult) []occurrenceKeyCandid
 		finding := &result.Report.Findings[i]
 		for j := range finding.CryptographicAssets {
 			asset := &finding.CryptographicAssets[j]
-			if asset.Origin == entities.OriginFile {
+			if asset.Origin == entities.OriginConfig {
 				// A configuration entry is keyed by the detector that read it;
 				// it has no call to anchor in.
 				continue

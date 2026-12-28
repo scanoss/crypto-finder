@@ -225,9 +225,9 @@
           "type": "string",
           "enum": [
             "code",
-            "file"
+            "config"
           ],
-          "description": "What the asset was read from: code, or file for a configuration file, certificate or key (v1.12+); a report older than 1.12 omits it, which means code"
+          "description": "What the asset was read from: code, or config for a configuration file, certificate or key (v1.12+); a report older than 1.12 omits it, which means code"
         },
         "config_entry": {
           "type": "object",
@@ -281,7 +281,7 @@
             "not": {
               "properties": {
                 "origin": {
-                  "const": "file"
+                  "const": "config"
                 }
               },
               "required": [

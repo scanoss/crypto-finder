@@ -35,7 +35,7 @@ const (
 func fileOriginReport() *entities.InterimReport {
 	file := func(rule string, md map[string]string) entities.CryptographicAsset {
 		return entities.CryptographicAsset{StartLine: 1, EndLine: 1, Match: "-----BEGIN CERTIFICATE-----", Status: "pending",
-			Origin: entities.OriginFile, Rules: []entities.RuleInfo{{ID: rule}}, Metadata: md}
+			Origin: entities.OriginConfig, Rules: []entities.RuleInfo{{ID: rule}}, Metadata: md}
 	}
 	code := func(rule string, md map[string]string) entities.CryptographicAsset {
 		return entities.CryptographicAsset{StartLine: 9, EndLine: 9, Match: "x509.ParseCertificate(der)", Status: "pending",

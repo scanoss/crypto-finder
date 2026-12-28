@@ -66,7 +66,7 @@ func (m *RelatedCryptoMapper) MapToComponentWithEvidence(asset *entities.Cryptog
 
 	relatedCryptoMaterialProps.Type = cdx.RelatedCryptoMaterialType(materialTypeField.value(component, materialType))
 	m.addSize(relatedCryptoMaterialProps, asset)
-	if asset.Origin == entities.OriginFile {
+	if asset.Origin == entities.OriginConfig {
 		// SHA-256 of the public key: a private key and its certificate share it.
 		relatedCryptoMaterialProps.Fingerprint = sha256Fingerprint(asset.Metadata["publicKeyFingerprintSHA256"])
 	}

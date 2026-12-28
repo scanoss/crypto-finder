@@ -371,7 +371,7 @@ func materializeGraphFragmentCryptoFromFindings(
 	for _, finding := range findings {
 		for i := range finding.CryptographicAssets {
 			asset := finding.CryptographicAssets[i]
-			if asset.Origin == entities.OriginFile {
+			if asset.Origin == entities.OriginConfig {
 				continue // a configuration entry has no call to annotate
 			}
 			op := buildGraphFragmentCryptoAnnotation(ctx, finding, asset)

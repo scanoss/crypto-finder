@@ -29,7 +29,7 @@ import (
 // one line, or three assets of one binary certificate, must not share one.
 func TestOccurrenceKeysKeepConfigEntryKeys(t *testing.T) {
 	asset := func(line int, key string) entities.CryptographicAsset {
-		return entities.CryptographicAsset{StartLine: line, EndLine: line, Match: "Groups = a:b:c", Origin: entities.OriginFile,
+		return entities.CryptographicAsset{StartLine: line, EndLine: line, Match: "Groups = a:b:c", Origin: entities.OriginConfig,
 			OccurrenceKey: key, Rules: []entities.RuleInfo{{ID: "config.openssl.groups.group"}}, Metadata: map[string]string{"assetType": "algorithm"}}
 	}
 	report := &entities.InterimReport{Findings: []entities.Finding{
@@ -62,7 +62,7 @@ func join(s []string) string {
 // The call-graph export lists code only: a configuration entry has no graph,
 // wherever it sits among the findings.
 func TestCallGraphExportLeavesFileAssetsOut(t *testing.T) {
-	file := entities.CryptographicAsset{StartLine: 2, Origin: entities.OriginFile, OccurrenceKey: "cfg1:a"}
+	file := entities.CryptographicAsset{StartLine: 2, Origin: entities.OriginConfig, OccurrenceKey: "cfg1:a"}
 	code := entities.CryptographicAsset{StartLine: 5, Origin: entities.OriginCode, OccurrenceKey: "v1:b"}
 	got := callGraphExportAssetsFromFindings([]entities.Finding{
 		{FilePath: "nginx.conf", Language: "config", CryptographicAssets: []entities.CryptographicAsset{file}},

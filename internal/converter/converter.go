@@ -212,7 +212,7 @@ func (c *Converter) convertAggregatedAsset(aggregated *AggregatedAsset) (*cdx.Co
 		}
 		// Code findings carry the raw suite expression here; only a file
 		// names a suite.
-		if suite := strings.TrimSpace(asset.Metadata["protocolCipherSuites"]); suite != "" && asset.Origin == entities.OriginFile {
+		if suite := strings.TrimSpace(asset.Metadata["protocolCipherSuites"]); suite != "" && asset.Origin == entities.OriginConfig {
 			protocolProperties.CipherSuites = &[]cdx.CipherSuite{{Name: suite}}
 			componentName = suite
 		}
@@ -235,7 +235,7 @@ func (c *Converter) convertAggregatedAsset(aggregated *AggregatedAsset) (*cdx.Co
 				},
 			},
 		}
-		if asset.Origin == entities.OriginFile {
+		if asset.Origin == entities.OriginConfig {
 			componentName = fileCertificate(baseComponent.CryptoProperties.CertificateProperties, asset.Metadata, componentName)
 		}
 		addCustomProperty(baseComponent, scanossCertificateSerialNumberPropertyName, asset.Metadata["certificateSerialNumber"])

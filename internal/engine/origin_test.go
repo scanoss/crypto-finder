@@ -85,8 +85,8 @@ func TestNewOriginsNeedAFlag(t *testing.T) {
 		}
 	}
 	withFiles := scan(true)
-	if len(byOrigin(withFiles, entities.OriginFile)) == 0 {
-		t.Fatal("the flag reports no file asset: the check above proves nothing")
+	if len(byOrigin(withFiles, entities.OriginConfig)) == 0 {
+		t.Fatal("the flag reports no config asset: the check above proves nothing")
 	}
 	if !reflect.DeepEqual(byOrigin(plain, entities.OriginCode), byOrigin(withFiles, entities.OriginCode)) {
 		t.Error("the flag changed code findings")

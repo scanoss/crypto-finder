@@ -228,7 +228,7 @@ func toAsset(target string, e configfile.Entry, d declared, lines map[string][]s
 		Rules:    []entities.RuleInfo{{ID: d.rule, Message: d.message, Severity: "INFO"}},
 		Status:   "pending",
 		Metadata: md,
-		Origin:   entities.OriginFile,
+		Origin:   entities.OriginConfig,
 		ConfigEntry: &entities.ConfigEntry{
 			Format: e.Format, Document: e.Document, Block: e.Block, Path: e.Path, Offset: e.Offset,
 		},

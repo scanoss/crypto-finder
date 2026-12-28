@@ -277,7 +277,7 @@ func (a *Aggregator) addIdentityIfNew(aggregated *AggregatedAsset, asset *entiti
 				Severity:   rule.Severity,
 				Match:      asset.Match,
 				Confidence: 1.0, // Default confidence for source-code-analysis
-				FromFile:   asset.Origin == entities.OriginFile,
+				FromFile:   asset.Origin == entities.OriginConfig,
 			}
 			aggregated.Identities = append(aggregated.Identities, identity)
 		}
