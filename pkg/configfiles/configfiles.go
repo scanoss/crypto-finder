@@ -20,7 +20,7 @@ package configfiles
 
 import "github.com/scanoss/crypto-finder/internal/configscan"
 
-// Reads reports whether a scan run with --config-files may read the file at
+// Reads reports whether a scan that reports configuration files may read the file at
 // path (slash-separated, relative to the scanned tree), judging by its path
 // alone. A PEM block inside a file no pattern names is found only by reading
 // it, so such a file reports false.

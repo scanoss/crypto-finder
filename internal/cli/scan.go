@@ -83,7 +83,7 @@ const (
 var SupportedFormats = []string{formatJSON, formatCycloneDX, formatCycloneDX16}
 
 var (
-	scanConfigFiles              bool
+	scanNoConfigFiles            bool
 	scanRules                    []string
 	scanRuleDirs                 []string
 	scanCardsIndex               string
@@ -175,7 +175,7 @@ func init() {
 	scanCmd.Flags().StringVarP(&scanOutput, "output", "o", "", "Output file path (default: stdout)")
 	scanCmd.Flags().StringSliceVar(&scanLanguages, "languages", []string{}, "Override language detection (comma-separated)")
 	scanCmd.Flags().BoolVar(&scanFailOnFind, "fail-on-findings", false, "Exit with error if findings detected")
-	scanCmd.Flags().BoolVar(&scanConfigFiles, "config-files", false, "Also report the cryptography configuration files, certificates and keys declare")
+	scanCmd.Flags().BoolVar(&scanNoConfigFiles, "no-config-files", false, "Do not report the cryptography configuration files, certificates and keys declare")
 	scanCmd.Flags().StringVarP(&scanTimeout, "timeout", "t", defaultTimeout, "Scan timeout (e.g., 10m, 1h, 30d, 2w)")
 	scanCmd.Flags().BoolVar(&scanNoRemoteRules, "no-remote-rules", false, "Disable default remote ruleset")
 	scanCmd.Flags().BoolVar(&scanNoCache, "no-cache", false, "Force fresh download of remote rules, bypass cache")
@@ -1291,7 +1291,7 @@ func runScan(cmd *cobra.Command, args []string) (runErr error) {
 			SkipPatterns: skipPatterns,
 			DisableDedup: scanNoDedup,
 		},
-		ConfigFiles: scanConfigFiles,
+		ConfigFiles: !scanNoConfigFiles,
 	}
 	if progress != nil {
 		scanOpts.Progress = newProgressReporter(progress, "")
