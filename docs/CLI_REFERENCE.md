@@ -40,6 +40,7 @@ findings report to stdout or `--output`.
 |---|---|---|
 | `--languages <list>` | detected | Comma-separated languages to scan, instead of detecting them |
 | `--include-tests` | off | Scan test sources too |
+| `--no-config-files` | off | Do not read configuration files, certificates and keys; report source code only. By default a scan reports the TLS settings of nginx, Apache, PostgreSQL and OpenSSL configuration files and certificates in PEM and DER files and private keys in PEM files, as `origin: "config"` assets |
 | `--exclude <glob>` | — | Gitignore-style pattern to skip, repeatable; added to the built-in exclusions |
 | `--no-default-exclusions` | off | Drop the built-in exclusions (`vendor`, `node_modules`, `shaded/`, generated protobuf stubs, docs). Slower on large trees |
 | `-t`, `--timeout <dur>` | `10m` | Bound the whole scan (`90s`, `30m`, `2h`, `2w`) |

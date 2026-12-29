@@ -214,6 +214,7 @@ func (c *Converter) convertAggregatedAsset(aggregated *AggregatedAsset) (*cdx.Co
 		if protocolVersion != "" {
 			componentName += "-" + protocolVersion
 		}
+		componentName = fileCipherSuite(protocolProperties, asset, componentName)
 
 	case AssetTypeCertificate:
 		asset := aggregated.ReferenceAsset
@@ -376,8 +377,13 @@ func (c *Converter) buildEvidence(aggregated *AggregatedAsset) *cdx.Evidence {
 		confidence := float32(identity.Confidence)
 
 		if identity.RuleID != "" {
+			// CycloneDX names no technique for reading a configuration file.
+			technique := cdx.EvidenceIdentityTechniqueSourceCodeAnalysis
+			if identity.FromFile {
+				technique = cdx.EvidenceIdentityTechniqueOther
+			}
 			methods = append(methods, cdx.EvidenceIdentityMethod{
-				Technique:  cdx.EvidenceIdentityTechniqueSourceCodeAnalysis,
+				Technique:  technique,
 				Value:      fmt.Sprintf("scanoss:ruleid,%s", identity.RuleID),
 				Confidence: &confidence,
 			})
@@ -478,6 +484,17 @@ func fileCertificate(props *cdx.CertificateProperties, asset *entities.Cryptogra
 		return md["subject"]
 	}
 	return name
+}
+
+// fileCipherSuite names the suite a file declares; code findings carry the
+// raw suite expression in the same field, so only a file's names one.
+func fileCipherSuite(props *cdx.CryptoProtocolProperties, asset *entities.CryptographicAsset, name string) string {
+	suite := strings.TrimSpace(asset.Metadata["protocolCipherSuites"])
+	if suite == "" || asset.Origin != entities.OriginConfig {
+		return name
+	}
+	props.CipherSuites = &[]cdx.CipherSuite{{Name: suite}}
+	return suite
 }
 
 // sha256Fingerprint is the hash when hex is a SHA-256 in hex, else nil.
