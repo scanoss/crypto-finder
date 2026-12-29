@@ -92,7 +92,7 @@ func componentList(components *[]cdx.Component) []cdx.Component {
 
 // keptFields counts the crypto values the downgrade dropped and that were
 // written to scanoss properties instead.
-type keptFields struct{ family, primitive, protocolType int }
+type keptFields struct{ family, primitive, protocolType, fingerprint int }
 
 // keep writes each crypto value before has and after lost to the scanoss
 // property 1.7 uses for a value its schema lacks.
@@ -116,10 +116,30 @@ func (k *keptFields) keep(before, after *cdx.Component) {
 		addCustomProperty(after, scanossProtocolTypePropertyName, string(bp.Type))
 		k.protocolType++
 	}
+	k.fingerprint += keepFingerprints(b, a, after)
+}
+
+// keepFingerprints writes the certificate and key fingerprints the downgrade
+// dropped to scanoss properties and returns how many.
+func keepFingerprints(b, a *cdx.CryptoProperties, after *cdx.Component) int {
+	n := 0
+	if bp, ap := b.CertificateProperties, a.CertificateProperties; bp != nil && lostHash(bp.Fingerprint, ap == nil || ap.Fingerprint == nil) {
+		addCustomProperty(after, scanossCertificateFingerprintPropertyName, bp.Fingerprint.Value)
+		n++
+	}
+	if bp, ap := b.RelatedCryptoMaterialProperties, a.RelatedCryptoMaterialProperties; bp != nil && lostHash(bp.Fingerprint, ap == nil || ap.Fingerprint == nil) {
+		addCustomProperty(after, scanossPublicKeyFingerprintPropertyName, bp.Fingerprint.Value)
+		n++
+	}
+	return n
+}
+
+func lostHash(h *cdx.Hash, lost bool) bool {
+	return lost && h != nil && h.Value != ""
 }
 
 func (k keptFields) warn(version cdx.SpecVersion) {
-	if k.family+k.primitive+k.protocolType == 0 {
+	if k.family+k.primitive+k.protocolType+k.fingerprint == 0 {
 		return
 	}
 	log.Warn().
@@ -127,5 +147,6 @@ func (k keptFields) warn(version cdx.SpecVersion) {
 		Int("algorithm_family", k.family).
 		Int("algorithm_primitive", k.primitive).
 		Int("protocol_type", k.protocolType).
+		Int("fingerprint", k.fingerprint).
 		Msg("CycloneDX " + version.String() + " has no field or value for some data in this CBOM; those values were written to scanoss properties")
 }

@@ -35,7 +35,7 @@ var products = map[string]string{
 func detect(group []configfile.Entry) []declared {
 	e := group[0]
 	if e.Block != "" {
-		return nil
+		return detectObject(group)
 	}
 	key := strings.ToLower(e.Path[len(e.Path)-1])
 	v := strings.Trim(strings.TrimSpace(e.Value), `"'`)

@@ -1,0 +1,2 @@
+- Certificates (PEM and DER) and private keys (PEM) are reported: a certificate with its signature algorithm and public key, a private key with its algorithm and size when the key is readable.
+- In the CBOM, a certificate read from a file carries its subject, issuer, validity, serial number and SHA-256 fingerprint; one copied to several files is one component.
