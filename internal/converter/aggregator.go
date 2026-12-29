@@ -210,7 +210,22 @@ func (a *Aggregator) aggregateFindings(findings []entities.Finding) ([]Aggregate
 // getAggregationKey scopes serial-less certificate identities to their source
 // file, and keeps related crypto material that differs only in size apart.
 func (a *Aggregator) getAggregationKey(asset *entities.CryptographicAsset, filePath string) string {
+	// A certificate or key read from a file is the same one wherever it is
+	// copied, and another one when its fingerprint differs.
+	switch {
+	case asset.Metadata["assetType"] == AssetTypeCertificate && asset.Metadata["fingerprintSHA256"] != "":
+		return "certificate:fingerprint:" + asset.Metadata["fingerprintSHA256"]
+	case asset.Metadata["assetType"] == AssetTypeRelatedCryptoMaterial && asset.Metadata["publicKeyFingerprintSHA256"] != "":
+		return "material:" + asset.Metadata["materialType"] + ":fingerprint:" + asset.Metadata["publicKeyFingerprintSHA256"]
+	}
 	if asset.Metadata["assetType"] == AssetTypeRelatedCryptoMaterial {
+		if asset.Origin == entities.OriginConfig { // no fingerprint: told apart by where it sits
+			block := ""
+			if asset.ConfigEntry != nil {
+				block = asset.ConfigEntry.Block
+			}
+			return filePath + "\x00" + block + "\x00" + materialIdentityOf(asset).key()
+		}
 		return materialIdentityOf(asset).key()
 	}
 	key := a.getAssetKey(asset)
