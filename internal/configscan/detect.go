@@ -18,6 +18,7 @@ package configscan
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	pqcdataset "github.com/scanoss/crypto-pqc-dataset"
@@ -205,23 +206,45 @@ func confCommand(product, key, v string) []declared {
 	return nil
 }
 
-// apacheProtocols keeps the versions SSLProtocol enables: `all -SSLv3
-// +TLSv1.2` adds and removes from the previous value; "all" stays as is.
+// apacheAll is what SSLProtocol's "all" enables on every build with OpenSSL
+// 1.0.1 or later; SSLv3 and TLSv1.3 depend on the build, so "all" claims neither.
+var apacheAll = []string{"TLSv1", "TLSv1.1", "TLSv1.2"}
+
+// apacheVersions are the versions SSLProtocol accepts.
+var apacheVersions = []string{"SSLv3", "TLSv1", "TLSv1.1", "TLSv1.2", "TLSv1.3"}
+
+// apacheProtocols returns the versions SSLProtocol enables, as httpd reads it:
+// "+" adds, "-" removes, and a word without either replaces the set. A word
+// httpd would refuse leaves the value unknown.
 func apacheProtocols(v string) []string {
 	var on []string
 	for _, t := range strings.Fields(v) {
-		switch {
-		case strings.HasPrefix(t, "-"):
-			off := t[1:]
-			kept := on[:0]
-			for _, o := range on {
-				if !strings.EqualFold(o, off) {
-					kept = append(kept, o)
+		op := t[0]
+		if op == '+' || op == '-' {
+			t = t[1:]
+		}
+		var set []string
+		switch i := slices.IndexFunc(apacheVersions, func(s string) bool { return strings.EqualFold(s, t) }); {
+		case strings.EqualFold(t, "all"):
+			set = apacheAll
+		case i >= 0:
+			set = apacheVersions[i : i+1]
+		case op == '-' && strings.EqualFold(t, "SSLv2"): // httpd ignores it
+			continue
+		default:
+			return nil
+		}
+		switch op {
+		case '-':
+			on = slices.DeleteFunc(on, func(o string) bool { return slices.Contains(set, o) })
+		case '+':
+			for _, s := range set {
+				if !slices.Contains(on, s) {
+					on = append(on, s)
 				}
 			}
-			on = kept
 		default:
-			on = append(on, strings.TrimPrefix(t, "+"))
+			on = slices.Clone(set)
 		}
 	}
 	return on

@@ -139,7 +139,7 @@ func TestUnnamedValuesGiveNothing(t *testing.T) {
 		"nginx.conf":      "http { ssl_ecdh_curve auto; ssl_protocols all; }\n",
 		"openssl.cnf":     "[s]\nGroups = ?*X25519MLKEM768 / ?*X25519:-X448:DEFAULT\nCurves = $ENV::G\nMinProtocol = None\nCipherString = HIGH:TLSv1.2:SSLv3:kDHEPSK:!aNULL:@SECLEVEL=2\n",
 		"postgresql.conf": "ssl_min_protocol_version = ''\n",
-		"ssl.conf":        "SSLProtocol all -SSLv3\nSSLCipherSuite \"ECDHE-RSA-AES128-GCM-SHA256:HIGH\"\n",
+		"ssl.conf":        "SSLProtocol +TLSv1.2 -TLSv1.0\nSSLCipherSuite \"ECDHE-RSA-AES128-GCM-SHA256:HIGH\"\n",
 	}
 	want := map[string]string{
 		"nginx.conf":      "",
@@ -150,6 +150,30 @@ func TestUnnamedValuesGiveNothing(t *testing.T) {
 	for file, body := range cases {
 		if got := declaredIn(t, map[string]string{file: body}, file); got != want[file] {
 			t.Errorf("%s: got\n%s\nwant\n%s", file, got, want[file])
+		}
+	}
+}
+
+// SSLProtocol reads as httpd does: "all" claims only the versions every build
+// enables, "-" removes, and a word without "+" or "-" replaces the set.
+func TestApacheProtocolList(t *testing.T) {
+	cases := map[string]string{
+		"all -SSLv3 -TLSv1 -TLSv1.1": "TLSv1.2",
+		"all -SSLv3":                 "TLSv1 TLSv1.1 TLSv1.2",
+		"all +TLSv1.3 -TLSv1":        "TLSv1.1 TLSv1.2 TLSv1.3",
+		"-all +TLSv1.2 +TLSv1.3":     "TLSv1.2 TLSv1.3",
+		"TLSv1.2 TLSv1.3":            "TLSv1.3",
+		"+tlsv1.2 -SSLv2":            "TLSv1.2",
+		"all -SSLv3 +DTLSv1.2":       "",
+		"-all":                       "",
+	}
+	for value, want := range cases {
+		var got []string
+		for _, a := range scanAssets(t, map[string]string{"ssl.conf": "SSLProtocol " + value + "\n"})["ssl.conf"] {
+			got = append(got, a.Metadata["algorithmName"])
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("SSLProtocol %s: got %q, want %q", value, strings.Join(got, " "), want)
 		}
 	}
 }

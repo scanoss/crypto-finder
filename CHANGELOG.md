@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed
+- Apache `SSLProtocol` is read as httpd reads it: `all` now reports TLS 1.0, 1.1 and 1.2 minus the versions removed, and a version without `+` or `-` replaces the list. `SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1` reported no version; it now reports TLS 1.2.
 
 ## [1.11.0] - 2026-12-24
 ### Changed
