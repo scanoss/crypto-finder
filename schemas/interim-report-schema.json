@@ -11,10 +11,11 @@
   ],
   "properties": {
     "version": {
-      "const": "1.11",
+      "const": "1.12",
       "type": "string",
-      "description": "Version of the interim report schema (e.g., \"1.11\")",
+      "description": "Version of the interim report schema (e.g., \"1.12\")",
       "examples": [
+        "1.12",
         "1.11",
         "1.10",
         "1.9",
@@ -109,8 +110,6 @@
       "type": "object",
       "description": "A single detected cryptographic element",
       "required": [
-        "start_line",
-        "end_line",
         "match",
         "status",
         "metadata"
@@ -125,6 +124,46 @@
           "type": "integer",
           "minimum": 1,
           "description": "Last line number where the asset was detected"
+        },
+        "origin": {
+          "type": "string",
+          "enum": [
+            "code",
+            "config"
+          ],
+          "description": "What the asset was read from: code, or config for a configuration file, certificate or key (v1.12+); an asset without it is code"
+        },
+        "config_entry": {
+          "type": "object",
+          "description": "Configuration entry an asset of origin config was read from (v1.12+)",
+          "required": [
+            "format",
+            "path",
+            "offset"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "format": {
+              "type": "string"
+            },
+            "document": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "block": {
+              "type": "string"
+            },
+            "path": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
         },
         "match": {
           "type": "string",
@@ -234,6 +273,24 @@
           ]
         }
       ],
+      "if": {
+        "not": {
+          "required": [
+            "origin"
+          ],
+          "properties": {
+            "origin": {
+              "const": "config"
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "start_line",
+          "end_line"
+        ]
+      },
       "additionalProperties": false
     },
     "DependencyInfo": {
