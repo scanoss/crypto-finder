@@ -25,6 +25,9 @@ const InterimFormatVersion = schema.InterimFormatVersion
 // OriginCode marks an asset found in source code.
 const OriginCode = schema.OriginCode
 
+// OriginConfig marks an asset read from a configuration file, certificate or key.
+const OriginConfig = schema.OriginConfig
+
 type (
 	// InterimReport is the standardized output format for all scanners.
 	InterimReport = schema.InterimReport
@@ -44,6 +47,8 @@ type (
 	ServedReachability = schema.ServedReachability
 	// RuleInfo contains information about the detection rule that identified an asset.
 	RuleInfo = schema.RuleInfo
+	// ConfigEntry locates an asset read from a configuration file (v1.12+).
+	ConfigEntry = schema.ConfigEntry
 
 	// PQCClassification is an asset's post-quantum classification (v1.8+).
 	PQCClassification = schema.PQCClassification

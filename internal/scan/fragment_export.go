@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"time"
 
@@ -367,6 +368,7 @@ func materializeGraphFragmentCryptoFromFindings(
 	supportingSeen := make(map[string]bool)
 	entries := make(map[string]*graphFragmentEntryPointData)
 
+	findings = codeFindings(findings)
 	prewarmTracebacks(ctx, findingContainingFunctions(ctx, findings))
 	for _, finding := range findings {
 		for i := range finding.CryptographicAssets {
@@ -780,6 +782,20 @@ func toGraphFragmentParameterRoles(src []callGraphParameterRole) []graphfrag.Gra
 				Derivation:       p.Contributes.Derivation,
 				ArgumentProperty: p.Contributes.ArgumentProperty,
 			}
+		}
+	}
+	return out
+}
+
+// codeFindings drops config assets: a configuration entry has no call to annotate.
+func codeFindings(findings []entities.Finding) []entities.Finding {
+	out := make([]entities.Finding, 0, len(findings))
+	for _, f := range findings {
+		f.CryptographicAssets = slices.DeleteFunc(slices.Clone(f.CryptographicAssets), func(a entities.CryptographicAsset) bool {
+			return a.Origin == entities.OriginConfig
+		})
+		if len(f.CryptographicAssets) > 0 {
+			out = append(out, f)
 		}
 	}
 	return out

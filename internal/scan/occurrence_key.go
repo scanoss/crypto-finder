@@ -92,6 +92,11 @@ func occurrenceKeyCandidates(result *engine.DepScanResult) []occurrenceKeyCandid
 		finding := &result.Report.Findings[i]
 		for j := range finding.CryptographicAssets {
 			asset := &finding.CryptographicAssets[j]
+			if asset.Origin == entities.OriginConfig {
+				// A configuration entry is keyed by the detector that read it;
+				// it has no call to anchor in.
+				continue
+			}
 			if asset.Served != nil {
 				// The API served this finding with the key the scan of its
 				// component anchored in the component's call graph. The scan
