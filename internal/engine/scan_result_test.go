@@ -22,7 +22,7 @@ func TestEnsureFindingSources(t *testing.T) {
 			},
 			{
 				FilePath:            "dep.go",
-				CryptographicAssets: []entities.CryptographicAsset{{Source: "dependency"}},
+				CryptographicAssets: []entities.CryptographicAsset{{Source: "dependency", Origin: "config"}},
 			},
 		},
 	}
@@ -34,6 +34,12 @@ func TestEnsureFindingSources(t *testing.T) {
 	}
 	if got := report.Findings[1].CryptographicAssets[0].Source; got != "dependency" {
 		t.Fatalf("dependency source = %q, want dependency", got)
+	}
+	if got := report.Findings[0].CryptographicAssets[0].Origin; got != entities.OriginCode {
+		t.Fatalf("origin = %q, want code when none is set", got)
+	}
+	if got := report.Findings[1].CryptographicAssets[0].Origin; got != "config" {
+		t.Fatalf("origin = %q, want the asset's own", got)
 	}
 }
 

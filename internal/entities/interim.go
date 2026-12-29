@@ -22,6 +22,9 @@ import "github.com/scanoss/reach/cryptoreach/schema"
 // InterimFormatVersion is the current version of the interim report schema.
 const InterimFormatVersion = schema.InterimFormatVersion
 
+// OriginCode marks an asset found in source code.
+const OriginCode = schema.OriginCode
+
 type (
 	// InterimReport is the standardized output format for all scanners.
 	InterimReport = schema.InterimReport

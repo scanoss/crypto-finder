@@ -179,8 +179,8 @@ func attributeDependencyAsset(asset *entities.CryptographicAsset, info *entities
 	asset.DependencyInfo = info
 }
 
-// EnsureFindingSources normalizes finding source attribution by defaulting any
-// un-attributed finding asset to direct source.
+// EnsureFindingSources defaults an asset without a source to direct and one
+// without an origin to code.
 func EnsureFindingSources(report *entities.InterimReport) {
 	if report == nil {
 		return
@@ -191,6 +191,10 @@ func EnsureFindingSources(report *entities.InterimReport) {
 		for j := range finding.CryptographicAssets {
 			if finding.CryptographicAssets[j].Source == "" {
 				finding.CryptographicAssets[j].Source = findingSourceDirect
+			}
+			// Only a reader of files sets an origin; everything else is code.
+			if finding.CryptographicAssets[j].Origin == "" {
+				finding.CryptographicAssets[j].Origin = entities.OriginCode
 			}
 		}
 	}
