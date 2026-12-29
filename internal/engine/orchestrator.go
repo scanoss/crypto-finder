@@ -25,6 +25,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/scanoss/reach/language"
 
+	"github.com/scanoss/crypto-finder/internal/configscan"
 	"github.com/scanoss/crypto-finder/internal/entities"
 	"github.com/scanoss/crypto-finder/internal/failure"
 	"github.com/scanoss/crypto-finder/internal/rules"
@@ -79,6 +80,9 @@ type ScanOptions struct {
 	// ProgressDetectionStarted reports that the caller already opened detection
 	// before invoking Scan, for example while it pre-detects languages for export.
 	ProgressDetectionStarted bool
+
+	// ConfigFiles adds what configuration files, certificates and keys declare.
+	ConfigFiles bool
 }
 
 // ProgressReporter receives a lifecycle transition for a scan phase.
@@ -137,6 +141,11 @@ func (o *Orchestrator) Scan(ctx context.Context, opts ScanOptions) (result *enti
 	report, scanErr := prepared.scanner.Scan(ctx, opts.Target, prepared.rulePaths, toolInfo())
 	if scanErr != nil {
 		return nil, scanFailure(scanErr, opts.ScannerName)
+	}
+	if opts.ConfigFiles {
+		if err := addConfigFindings(report, opts); err != nil {
+			return nil, scanFailure(err, "config")
+		}
 	}
 	return o.finishScan(report, prepared.languages, opts.Target)
 }
@@ -303,6 +312,22 @@ func (o *Orchestrator) reportProgress(opts ScanOptions, phase, status string, ca
 	}
 	if err := opts.Progress(phase, status, cause, details); err != nil {
 		return failure.WrapUnknown(err, failure.CodeOutputWriteFailed, failure.StageOutput, "failed to write scan progress")
+	}
+	return nil
+}
+
+// addConfigFindings appends the findings of configuration files, certificates
+// and keys; a file it cannot read is logged and left out.
+func addConfigFindings(report *entities.InterimReport, opts ScanOptions) error {
+	findings, warnings, err := configscan.Scan(opts.Target, opts.ScannerConfig.SkipPatterns)
+	if err != nil {
+		return err
+	}
+	for _, w := range warnings {
+		log.Warn().Str("file", w.File).Str("reason", w.Reason).Msg("Configuration file skipped")
+	}
+	if report != nil { // a scanner may return no report
+		report.Findings = append(report.Findings, findings...)
 	}
 	return nil
 }

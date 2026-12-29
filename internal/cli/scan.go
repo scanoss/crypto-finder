@@ -1289,6 +1289,7 @@ func runScan(cmd *cobra.Command, args []string) (runErr error) {
 			SkipPatterns: skipPatterns,
 			DisableDedup: scanNoDedup,
 		},
+		ConfigFiles: true,
 	}
 	if progress != nil {
 		scanOpts.Progress = newProgressReporter(progress, "")
