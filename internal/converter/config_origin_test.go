@@ -86,6 +86,14 @@ func TestFileFindingsInTheCBOM(t *testing.T) {
 	if fileCert == nil || codeCert == nil || key == nil {
 		t.Fatalf("components: file certificate %v, code certificate %v, key %v", fileCert != nil, codeCert != nil, key != nil)
 	}
+	technique := func(c *cdx.Component) cdx.EvidenceIdentityTechnique {
+		return (*(*c.Evidence.Identity.Identities)[0].Methods)[0].Technique
+	}
+
+	// A file is read, not code: CycloneDX has no technique for it but other.
+	if technique(fileCert) != cdx.EvidenceIdentityTechniqueOther || technique(key) != cdx.EvidenceIdentityTechniqueOther {
+		t.Errorf("file techniques %q %q, want other", technique(fileCert), technique(key))
+	}
 	got := *fileCert.CryptoProperties.CertificateProperties
 	want := cdx.CertificateProperties{
 		SerialNumber: "2a", SubjectName: "CN=svc.example", IssuerName: "CN=ca.example",
@@ -100,6 +108,9 @@ func TestFileFindingsInTheCBOM(t *testing.T) {
 	}
 
 	// A certificate found in code keeps what it always had.
+	if technique(codeCert) != cdx.EvidenceIdentityTechniqueSourceCodeAnalysis {
+		t.Errorf("code technique %q", technique(codeCert))
+	}
 	if g := mustJSON(t, *codeCert.CryptoProperties.CertificateProperties); g != `{"certificateFormat":"X.509"}` {
 		t.Errorf("code certificate %s", g)
 	}
@@ -159,5 +170,32 @@ func TestFingerprintsKeptInCycloneDX16(t *testing.T) {
 	}
 	if data17, err := EncodeJSONVersion(bom, cdx.SpecVersion1_7, ""); err != nil || strings.Contains(string(data17), "FingerprintSHA256") {
 		t.Errorf("1.7 output carries a fingerprint property, or failed: %v", err)
+	}
+}
+
+// A suite read from a file names its component; a code finding's raw suite
+// expression stays out of cipherSuites.
+func TestFileCipherSuiteInTheCBOM(t *testing.T) {
+	suite := func(origin, file string) entities.Finding {
+		return entities.Finding{FilePath: file, Language: "config", CryptographicAssets: []entities.CryptographicAsset{{
+			StartLine: 1, EndLine: 1, Match: "ssl_ciphers", Status: "pending", Origin: origin,
+			Rules:    []entities.RuleInfo{{ID: "config.nginx.ssl-ciphers.cipher-suite"}},
+			Metadata: map[string]string{"assetType": "protocol", "protocolType": "tls", "protocolCipherSuites": "ECDHE-RSA-AES128-GCM-SHA256"},
+		}}}
+	}
+	for origin, want := range map[string]string{entities.OriginConfig: "ECDHE-RSA-AES128-GCM-SHA256", entities.OriginCode: ""} {
+		report := &entities.InterimReport{Tool: entities.ToolInfo{Name: "test", Version: "1.0"}, Findings: []entities.Finding{suite(origin, "f")}}
+		bom, err := NewConverter().Convert(preparedReport(t, report))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := (*bom.Components)[0]
+		got := ""
+		if s := c.CryptoProperties.ProtocolProperties.CipherSuites; s != nil {
+			got = (*s)[0].Name
+		}
+		if got != want || want != "" && c.Name != want {
+			t.Errorf("%s: component %q, suite %q, want %q", origin, c.Name, got, want)
+		}
 	}
 }
