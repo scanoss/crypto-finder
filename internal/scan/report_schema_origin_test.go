@@ -47,6 +47,8 @@ func TestReportSchemaOriginAndLines(t *testing.T) {
 		{"line zero", `{"start_line":0,"end_line":0,"origin":"code",` + rule + `}`, false},
 		{"config line zero", `{"start_line":0,"origin":"config",` + rule + `}`, false},
 		{"unknown origin", `{"start_line":1,"end_line":1,"origin":"binary",` + rule + `}`, false},
+		{"classical with decided_by", `{"start_line":1,"end_line":1,` + rule + `,"classical":{"status":"broken","decided_by":"null-cipher","dataset_version":"1.8.0"}}`, true},
+		{"classical with an unknown field", `{"start_line":1,"end_line":1,` + rule + `,"classical":{"status":"broken","decider":"x","dataset_version":"1.8.0"}}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

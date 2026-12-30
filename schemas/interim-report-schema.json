@@ -529,6 +529,10 @@
           "type": "string",
           "description": "Dataset family whose rule decided the status: the most severe algorithm the asset names."
         },
+        "decided_by": {
+          "type": "string",
+          "description": "What decided the status: the family, or what is no family, such as a protocol version (TLS 1.0) or a suite property (null-cipher, export)."
+        },
         "reason": {
           "type": "string",
           "description": "Why, in English."

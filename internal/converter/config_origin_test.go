@@ -199,3 +199,37 @@ func TestFileCipherSuiteInTheCBOM(t *testing.T) {
 		}
 	}
 }
+
+// What decided a classical status that is no family reaches the CBOM, valid
+// in CycloneDX 1.7 and 1.6.
+func TestClassicalDecidedByInTheCBOM(t *testing.T) {
+	report := &entities.InterimReport{Tool: entities.ToolInfo{Name: "test", Version: "1.0"}, Findings: []entities.Finding{{
+		FilePath: "nginx.conf", Language: "config", CryptographicAssets: []entities.CryptographicAsset{{
+			StartLine: 1, EndLine: 1, Match: "ssl_ciphers", Status: "pending", Origin: entities.OriginConfig,
+			Rules: []entities.RuleInfo{{ID: "config.nginx.ssl-ciphers.cipher-suite"}},
+			Metadata: map[string]string{
+				"assetType": "protocol", "protocolType": "tls", "algorithmName": "NULL-SHA", "protocolCipherSuites": "NULL-SHA",
+			},
+		}},
+	}}}
+	bom, err := NewConverter().Convert(preparedReport(t, report))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := (*bom.Components)[0]
+	if got := propertyValues(&c)["scanoss:classicalDecidedBy"]; got != "null-cipher" {
+		t.Errorf("scanoss:classicalDecidedBy = %q, want null-cipher", got)
+	}
+	for _, version := range []cdx.SpecVersion{cdx.SpecVersion1_7, cdx.SpecVersion1_6} {
+		data, err := EncodeJSONVersion(bom, version, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), `"scanoss:classicalDecidedBy"`) {
+			t.Errorf("%v: property dropped", version)
+		}
+		if err := NewValidator().ValidateJSONVersion(data, version); err != nil {
+			t.Errorf("%v: %v", version, err)
+		}
+	}
+}
