@@ -1,2 +1,0 @@
-- `--no-config-files` turns off the configuration file, certificate and key findings and reports source code only. In the CBOM, a file finding's evidence technique is `other` instead of `source-code-analysis`, and a cipher suite read from a file is named and listed in `cipherSuites`.
-- `pkg/configfiles.Reads` tells, from a path alone, whether a scan reads that file as configuration.

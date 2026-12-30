@@ -1,2 +1,0 @@
-- Configuration files now also report the TLS key exchange groups and curves, cipher suites and signature algorithms they enable, including values passed through `ssl_conf_command` and `SSLOpenSSLConfCmd`.
-- A group the dataset knows as classical, offered beside a hybrid post-quantum group, carries `hybridOffered: "true"`: the fallback for peers without post-quantum support.
