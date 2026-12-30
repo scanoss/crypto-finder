@@ -511,3 +511,82 @@ func TestPrepareResolvesSnapshotOnlyOncePerKey(t *testing.T) {
 		t.Fatalf("warm cache: %+v, %v, source queries %d, want 1", stats, err, calls)
 	}
 }
+
+// Both workers must reach the expensive operation before either may finish.
+type barrierMiner struct {
+	fakeMiner
+	muBarrier sync.Mutex
+	arrived   int
+	ready     chan struct{}
+}
+
+func (m *barrierMiner) wait(ctx context.Context) error {
+	m.muBarrier.Lock()
+	m.arrived++
+	if m.arrived == 2 {
+		close(m.ready)
+	}
+	m.muBarrier.Unlock()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-m.ready:
+		return nil
+	}
+}
+
+func (m *barrierMiner) Annotate(ctx context.Context, graph []byte, sources func(context.Context) (string, error)) ([]byte, []byte, error) {
+	if err := m.wait(ctx); err != nil {
+		return nil, nil, err
+	}
+	return m.fakeMiner.Annotate(ctx, graph, sources)
+}
+
+func (m *barrierMiner) Mine(ctx context.Context, dir string, jars []string) ([]byte, []byte, error) {
+	if err := m.wait(ctx); err != nil {
+		return nil, nil, err
+	}
+	return m.fakeMiner.Mine(ctx, dir, jars)
+}
+
+func TestStagedWorkUsesWorkers(t *testing.T) {
+	for _, fault := range []string{"new rules", "missing annotation", "corrupt graph"} {
+		t.Run(fault, func(t *testing.T) {
+			deps := []Dependency{testDependency(t, "a", nil, nil), testDependency(t, "b", nil, nil)}
+			opts := testOptions(t, t.TempDir(), "one", &fakeMiner{})
+			opts.MemoryBudget = 2 * minMiningBytes
+			if _, stats, err := Prepare(t.Context(), deps, opts); err != nil || stats.Mined != 2 {
+				t.Fatalf("prime cache: %+v, %v", stats, err)
+			}
+			p := &preparer{opts: opts}
+			for _, dep := range deps {
+				key, err := p.graphKey(dep)
+				if err != nil {
+					t.Fatal(err)
+				}
+				switch fault {
+				case "new rules":
+					opts.RulesetKey = "two"
+				case "missing annotation":
+					if err := os.Remove(filepath.Join(opts.Cache.rulesDir(key, "one"), annotationFile)); err != nil {
+						t.Fatal(err)
+					}
+				case "corrupt graph":
+					if err := os.WriteFile(opts.Cache.graphPath(key), []byte("damaged"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			opts.Miner = &barrierMiner{ready: make(chan struct{})}
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			out, stats, err := Prepare(ctx, deps, opts)
+			if err != nil || len(out) != 2 || stats.Mined+stats.Reannotated != 2 {
+				t.Fatalf("work did not overlap: %+v, %v", stats, err)
+			}
+			if (stats.Mined == 2) != (fault == "corrupt graph") {
+				t.Fatalf("unexpected recovery: %+v", stats)
+			}
+		})
+	}
+}

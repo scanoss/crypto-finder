@@ -1,2 +1,2 @@
 - Offline dependency scans now account for Go, Python, JavaScript, TypeScript, Rust, Ruby and C# source sizes alongside Java when scheduling work under `--offline-memory-mb`. Each reservation lasts through graph processing and cache writes.
-- Scans with multiple dependencies now load cached graphs one at a time after source analysis to reduce peak memory use. Normalizing file paths also uses less memory.
+- Scans with multiple dependencies now load cached graphs one at a time after source analysis to reduce peak memory use. Re-analyzing cached graphs after a ruleset change still runs in parallel within the budget. Normalizing file paths also uses less memory.

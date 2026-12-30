@@ -174,7 +174,9 @@ func Prepare(ctx context.Context, deps []Dependency, opts Options) (map[gf.Compo
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
-		prepareParallel(ctx, deps, workers, func(dep Dependency) {
+		order := slices.Clone(deps)
+		slices.SortStableFunc(order, func(a, b Dependency) int { return cmp.Compare(b.SizeHint, a.SizeHint) })
+		prepareParallel(ctx, order, workers, func(dep Dependency) {
 			started := time.Now()
 			key, err := p.graphKey(dep)
 			if err != nil {
@@ -194,17 +196,27 @@ func Prepare(ctx context.Context, deps []Dependency, opts Options) (map[gf.Compo
 		})
 		// Keep decoded graphs out of the miners' working set. Load one
 		// at a time so decompression and decoding buffers do not overlap.
+		var retry []stagedGraph
 		for _, item := range staged {
 			if ctx.Err() != nil {
 				return
 			}
 			started := time.Now()
-			comp, how := p.prepare(ctx, item.dep, item.key, false)
-			if how == fromCache {
-				how = item.how
+			comp, ok := p.load(item.dep, item.key)
+			item.elapsed += time.Since(started)
+			if !ok {
+				retry = append(retry, item)
+				continue
 			}
-			record(item.dep, comp, how, item.elapsed+time.Since(started))
+			record(item.dep, comp, item.how, item.elapsed)
 		}
+		// Cache cleanup or corruption can require a fresh annotation or
+		// source scan. Use the same workers and budget for recovery.
+		prepareParallel(ctx, retry, workers, func(item stagedGraph) {
+			started := time.Now()
+			comp, how := p.prepare(ctx, item.dep, item.key, false)
+			record(item.dep, comp, how, item.elapsed+time.Since(started))
+		})
 	}()
 	select {
 	case <-finished:
@@ -219,12 +231,10 @@ func Prepare(ctx context.Context, deps []Dependency, opts Options) (map[gf.Compo
 }
 
 // prepareParallel waits for all active miners before the load pass begins.
-func prepareParallel(ctx context.Context, deps []Dependency, workers int, prepare func(Dependency)) {
-	order := slices.Clone(deps)
-	slices.SortStableFunc(order, func(a, b Dependency) int { return cmp.Compare(b.SizeHint, a.SizeHint) })
-	next := make(chan Dependency)
+func prepareParallel[T any](ctx context.Context, order []T, workers int, prepare func(T)) {
+	next := make(chan T)
 	var wg sync.WaitGroup
-	for range min(workers, len(deps)) {
+	for range min(workers, len(order)) {
 		wg.Go(func() {
 			for dep := range next {
 				if ctx.Err() != nil {
@@ -258,33 +268,59 @@ func noData(dep Dependency, format string, args ...any) pr.Component {
 	return pr.Component{Code: pr.InfoNoInfo, Message: msg}
 }
 
-// With stage set, a successful cache write or an existing graph returns
-// an empty component for the load pass. That pass uses the normal recovery
-// path if a cache entry is corrupt or disappeared in the meantime.
-func (p *preparer) prepare(ctx context.Context, dep Dependency, graphKey string, stage bool) (pr.Component, outcome) {
-	cache := p.opts.Cache
-	if stage {
-		if info, err := os.Stat(cache.graphPath(graphKey)); err == nil && info.Mode().IsRegular() {
-			return pr.Component{}, fromCache
-		}
-		return p.mine(ctx, dep, graphKey, true)
+// load only assembles completed cache entries. Never run a miner in the
+// sequential pass.
+func (p *preparer) load(dep Dependency, key string) (pr.Component, bool) {
+	graph, ok := p.opts.Cache.Graph(key)
+	if !ok {
+		return pr.Component{}, false
 	}
-	if graph, ok := cache.Graph(graphKey); ok {
-		if sections, findings, ok := cache.Annotation(graphKey, p.opts.RulesetKey); ok {
-			if comp, err := p.component(dep, graph, sections, findings); err == nil {
-				return comp, fromCache
-			}
-		}
-		comp, err := p.reannotate(ctx, dep, graphKey, graph)
-		if err == nil {
-			return comp, reannotated
-		}
-		log.Warn().Err(err).Str("dependency", dep.Module+"@"+dep.Key.Version).Msg("Offline: re-annotating the cached graph failed; mining the sources again")
+	sections, findings, ok := p.opts.Cache.Annotation(key, p.opts.RulesetKey)
+	if !ok {
+		return pr.Component{}, false
 	}
-	return p.mine(ctx, dep, graphKey, false)
+	comp, err := p.component(dep, graph, sections, findings)
+	return comp, err == nil
 }
 
-func (p *preparer) reannotate(ctx context.Context, dep Dependency, graphKey string, graph []byte) (pr.Component, error) {
+// With stage set, a successful cache write or an existing complete entry
+// returns an empty component for the load pass.
+func (p *preparer) prepare(ctx context.Context, dep Dependency, graphKey string, stage bool) (pr.Component, outcome) {
+	cache := p.opts.Cache
+	info, err := os.Stat(cache.graphPath(graphKey))
+	if err != nil || !info.Mode().IsRegular() {
+		return p.mine(ctx, dep, graphKey, stage)
+	}
+	if stage {
+		if cache.hasAnnotation(graphKey, p.opts.RulesetKey) {
+			return pr.Component{}, fromCache
+		}
+	} else if comp, ok := p.load(dep, graphKey); ok {
+		return comp, fromCache
+	}
+	comp, err := p.reannotate(ctx, dep, graphKey, info.Size(), stage)
+	if err == nil {
+		return comp, reannotated
+	}
+	if ctx.Err() != nil {
+		return noData(dep, "offline: %v", ctx.Err()), unavailable
+	}
+	log.Warn().Err(err).Str("dependency", dep.Module+"@"+dep.Key.Version).Msg("Offline: re-annotating the cached graph failed; mining the sources again")
+	return p.mine(ctx, dep, graphKey, stage)
+}
+
+func (p *preparer) reannotate(ctx context.Context, dep Dependency, graphKey string, compressedSize int64, stage bool) (pr.Component, error) {
+	// Source files need not be available on a cache hit. Use the compressed
+	// graph size as a proxy to reserve space before decompressing it.
+	weight := min(max(compressedSize*bytesPerSourceByte, minMiningBytes), p.opts.MemoryBudget)
+	if err := p.budget.acquire(ctx, weight); err != nil {
+		return pr.Component{}, fmt.Errorf("offline: reserve annotation memory: %w", err)
+	}
+	defer p.budget.release(weight)
+	graph, ok := p.opts.Cache.Graph(graphKey)
+	if !ok {
+		return pr.Component{}, fmt.Errorf("offline: cannot read cached graph")
+	}
 	annotation, findings, err := p.opts.Miner.Annotate(ctx, graph, func(ctx context.Context) (string, error) { return p.sources(ctx, dep) })
 	if err != nil {
 		return pr.Component{}, err
@@ -295,6 +331,8 @@ func (p *preparer) reannotate(ctx context.Context, dep Dependency, graphKey stri
 	}
 	if err := p.opts.Cache.PutAnnotation(graphKey, p.opts.RulesetKey, sections, findings); err != nil {
 		log.Warn().Err(err).Msg("Offline: could not cache an annotation")
+	} else if stage {
+		return pr.Component{}, nil
 	}
 	return p.component(dep, graph, sections, findings)
 }
