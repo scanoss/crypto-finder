@@ -79,6 +79,19 @@ func (c *Cache) Graph(graphKey string) ([]byte, bool) {
 	return data, err == nil
 }
 
+// hasAnnotation is a cheap hint for the worker pass. The load pass still
+// reads and validates both files before accepting a cache hit.
+func (c *Cache) hasAnnotation(graphKey, rulesetKey string) bool {
+	dir := c.rulesDir(graphKey, rulesetKey)
+	for _, name := range []string{annotationFile, findingsFile} {
+		info, err := os.Stat(filepath.Join(dir, name))
+		if err != nil || !info.Mode().IsRegular() {
+			return false
+		}
+	}
+	return true
+}
+
 // Annotation returns the cached annotation and findings report of graphKey
 // under rulesetKey.
 func (c *Cache) Annotation(graphKey, rulesetKey string) (annotation, findings []byte, ok bool) {

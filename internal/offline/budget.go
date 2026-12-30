@@ -35,14 +35,16 @@ func (b *budget) acquire(ctx context.Context, n int64) error {
 	defer stop()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	for b.free < n {
+	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if b.free >= n {
+			b.free -= n
+			return nil
+		}
 		b.cond.Wait()
 	}
-	b.free -= n
-	return nil
 }
 
 func (b *budget) release(n int64) {

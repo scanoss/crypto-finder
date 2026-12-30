@@ -10,63 +10,83 @@ import (
 	"strings"
 )
 
-// The miner stores a component's findings report and graph with every
-// "file_path" relative to the directory it scanned (crypto-finder writes
-// them as found, absolute); the API serves those paths. A dependency mined
-// offline is stored the same way, so its paths, and the finding ids hashed
-// from them, are the ones the API serves. This is the miner's own rewrite,
-// applied the same way: the document is re-encoded through generic JSON,
-// numbers kept exact.
-
-// relativePaths rewrites every "file_path" string in the JSON document raw
-// relative to dir. raw is returned unchanged when it is not JSON or no path
-// changes.
+// relativePaths consumes a miner-owned buffer. Only file_path values change:
+// paths participate in finding IDs and must match the API's relative paths.
+// Validate before editing so malformed input stays intact. A colon after a
+// string in valid JSON identifies an object key, even inside nested arrays.
 func relativePaths(raw []byte, dir string) []byte {
-	if len(raw) == 0 {
+	if !json.Valid(raw) {
 		return raw
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	var doc any
-	if err := dec.Decode(&doc); err != nil {
-		return raw
+	out := raw[:0]
+	last := 0
+	detached := false
+	for pos := 0; pos < len(raw); {
+		offset := bytes.IndexByte(raw[pos:], '"')
+		if offset < 0 {
+			break
+		}
+		start := pos + offset
+		pos = stringEnd(raw, start)
+		if !isFilePathKey(raw[start:pos]) {
+			continue
+		}
+		tail := bytes.TrimLeft(raw[pos:], " \t\r\n")
+		if len(tail) == 0 || tail[0] != ':' {
+			continue
+		}
+		tail = bytes.TrimLeft(tail[1:], " \t\r\n")
+		if tail[0] != '"' {
+			continue
+		}
+		start = len(raw) - len(tail)
+		pos = stringEnd(raw, start)
+		var path string
+		if err := json.Unmarshal(raw[start:pos], &path); err != nil {
+			continue
+		}
+		rel := workspaceRelative(dir, path)
+		if rel == path {
+			continue
+		}
+		encoded, err := json.Marshal(rel)
+		if err != nil {
+			continue
+		}
+		out = append(out, raw[last:start]...)
+		// JSON escaping can make even a shorter path longer on the wire.
+		// Detach before an append would overwrite unread input.
+		if !detached && len(out)+len(encoded) > pos {
+			detached = true
+			out = bytes.Clone(out)
+		}
+		out = append(out, encoded...)
+		last = pos
 	}
-	if !rewriteFilePaths(doc, func(p string) string { return workspaceRelative(dir, p) }) {
-		return raw
-	}
-	out, err := json.Marshal(doc)
-	if err != nil {
-		return raw
-	}
-	return out
+	return append(out, raw[last:]...)
 }
 
-func rewriteFilePaths(v any, transform func(string) string) bool { //nolint:gocognit // complexity predates the lint gate; splitting it is a separate behavior-sensitive change
-	changed := false
-	switch node := v.(type) {
-	case map[string]any:
-		for k, child := range node {
-			if k == "file_path" {
-				if s, ok := child.(string); ok {
-					if rewritten := transform(s); rewritten != s {
-						node[k] = rewritten
-						changed = true
-					}
-					continue
-				}
-			}
-			if rewriteFilePaths(child, transform) {
-				changed = true
-			}
-		}
-	case []any:
-		for _, child := range node {
-			if rewriteFilePaths(child, transform) {
-				changed = true
-			}
+// stringEnd skips a quoted string in already validated JSON.
+func stringEnd(raw []byte, start int) int {
+	for i := start + 1; ; i++ {
+		switch raw[i] {
+		case '\\':
+			i++
+		case '"':
+			return i + 1
 		}
 	}
-	return changed
+}
+
+func isFilePathKey(quoted []byte) bool {
+	if bytes.Equal(quoted, []byte(`"file_path"`)) {
+		return true
+	}
+	if len(quoted) <= len(`"file_path"`) || len(quoted) > 2+6*len("file_path") || !bytes.Contains(quoted, []byte(`\u`)) {
+		return false
+	}
+	var key string
+	return json.Unmarshal(quoted, &key) == nil && key == "file_path"
 }
 
 // workspaceRelative is filePath relative to dir when it is an absolute path
