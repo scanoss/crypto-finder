@@ -6,6 +6,7 @@ package offline
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -225,6 +226,9 @@ func TestBudget(t *testing.T) {
 		t.Fatalf("acquire after release: %v", err)
 	}
 	cancel()
+	if err := b.acquire(ctx, 1); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled mine acquired free memory: %v", err)
+	}
 	if err := b.acquire(ctx, 6); err == nil {
 		t.Fatal("acquire beyond the budget with a canceled context must fail")
 	}
@@ -310,5 +314,200 @@ func TestNuGetGraphKeyExcludesLegacyJavaGraphs(t *testing.T) {
 	const legacy = "03ecb390d7e74dc5eb487e5a7de2f3a3eff917595cf7165f22e27c3b00507a4a"
 	if GraphKey("pkg:nuget/Example", "1", "", nil, "algo-1", "s-1") == legacy {
 		t.Fatal("NuGet can reuse a graph mined as Java")
+	}
+}
+
+func TestLargeSourceReservesBudget(t *testing.T) {
+	for _, ext := range []string{"go", "java", "py", "pyi", "js", "jsx", "cjs", "mjs", "ts", "tsx", "cts", "mts", "rs", "rb", "cs", "CS"} {
+		t.Run(ext, func(t *testing.T) {
+			dir := t.TempDir()
+			path := writeJAR(t, dir, "sdk/client."+ext, "")
+			if err := os.Truncate(path, 128<<20); err != nil {
+				t.Fatal(err)
+			}
+			const budget = 12 << 30
+			if got := MemoryEstimate(dir); got < budget {
+				t.Fatalf("large dependency should run alone under a %d-byte budget, estimated %d", budget, got)
+			}
+		})
+	}
+}
+
+func TestMemoryEstimateMixedSources(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"a.go", "b.java", "data.bin"} {
+		if err := os.Truncate(writeJAR(t, dir, name, ""), 1<<20); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := MemoryEstimate(dir); got != 2<<20*bytesPerSourceByte {
+		t.Fatalf("expected only Go and Java source sizes to count, got %d", got)
+	}
+}
+
+func TestAnnotationSectionsPreserveRoutes(t *testing.T) {
+	key := gf.ComponentKey{Purl: "pkg:golang/example.org/sdk", Version: "v1.0.0"}
+	const functions = `"functions":[{"key":"entry"},{"key":"target"}]`
+	const annotation = `"crypto_annotations":[{"finding_id":"f"}],"supporting_calls":[{"function_key":"target"}],"crypto_entry_points":[{"function_key":"entry","reachable_findings":[{"finding_id":"f","chain_depth":2,"route":[0,1]}]}]`
+	graph := []byte(`{` + functions + `}`)
+	full := []byte(`{` + functions + `,"external_calls":[{"target_key":"external"}],` + annotation + `}`)
+	frag, err := gf.DecodeFragment(key, full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := json.Marshal(cryptoSections{frag.CryptoOperations, frag.SupportingCalls, frag.CryptoEntryPoints})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range [][]byte{full, []byte(`{` + annotation + `}`)} {
+		got, err := annotationSections(key, input, graph)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("annotation sections = %s, %v, want %s", got, err, want)
+		}
+	}
+}
+
+func TestRelativePathsPreservesUnrelatedBytes(t *testing.T) {
+	dir := t.TempDir()
+	path, err := json.Marshal(filepath.Join(dir, `a"b.go`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const doc = `[{"text":"\": \\" , "file\u005fpath" : %s, "x":1e+07}, {"file_path":{"file_path":%s}}, "file_path",%s]`
+	input := []byte(fmt.Sprintf(doc, path, path, path))
+	want := fmt.Sprintf(doc, `"a\"b.go"`, `"a\"b.go"`, path)
+	if got := relativePaths(input, dir); string(got) != want {
+		t.Fatalf("got %s, want %s", got, want)
+	}
+	broken := []byte(fmt.Sprintf(`{"file_path":%s} trailing`, path))
+	if got := relativePaths(bytes.Clone(broken), dir); !bytes.Equal(got, broken) {
+		t.Fatalf("modified invalid JSON: %s", got)
+	}
+}
+
+func BenchmarkRelativePaths(b *testing.B) {
+	dir := b.TempDir()
+	row := fmt.Sprintf(`{"file_path":%q,"calls":[{"line":42,"name":"fn","args":[1,2,3]}]}`, filepath.Join(dir, "src", "demo.go"))
+	raw := []byte("[" + strings.Repeat(row+",", 4095) + row + "]")
+	buf := make([]byte, len(raw))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		copy(buf, raw)
+		got := relativePaths(buf, dir)
+		if bytes.Count(got, []byte(`"src/demo.go"`)) != 4096 {
+			b.Fatal("path rewrite failed")
+		}
+	}
+}
+
+func TestPrepareColdWarmAndReannotated(t *testing.T) {
+	cache := t.TempDir()
+	ecosystems := []string{"golang", "pypi", "npm", "cargo", "gem", "nuget", "maven"}
+	deps := make([]Dependency, 0, len(ecosystems))
+	for _, name := range ecosystems {
+		dir := t.TempDir()
+		deps = append(deps, Dependency{
+			Key:        gf.ComponentKey{Purl: "pkg:" + name + "/example", Version: "v1.0.0"},
+			Module:     name,
+			SourcesDir: func(context.Context) (string, error) { return dir, nil },
+		})
+	}
+	for _, tc := range []struct {
+		rules string
+		want  Stats
+	}{
+		{"one", Stats{Mined: len(deps)}},
+		{"one", Stats{Cached: len(deps)}},
+		{"two", Stats{Reannotated: len(deps)}},
+	} {
+		miner := &fakeMiner{}
+		opts := testOptions(t, cache, tc.rules, miner)
+		got, stats, err := Prepare(t.Context(), deps, opts)
+		stats.Mining = 0
+		if err != nil || stats != tc.want || len(miner.mined) != tc.want.Mined || miner.annotated != tc.want.Reannotated {
+			t.Fatalf("got %+v, %v, want %+v", stats, err, tc.want)
+		}
+		for _, dep := range deps {
+			comp := got[dep.Key]
+			if comp.Fragment == nil || comp.Fragment.RulesVersion != opts.RulesVersion || len(comp.Fragment.Functions) != 1 || comp.Stored == nil || comp.Stored.Findings[0].FilePath != "p/A.java" {
+				t.Fatalf("incomplete component %v: %+v", dep.Key, comp)
+			}
+		}
+	}
+}
+
+func TestRelativePathsExpansion(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, strings.Repeat("<", 100)+".go")
+	raw := []byte(fmt.Sprintf(`{"file_path":%q,"extra":"intact","nested":{"file_path":%q}}`, path, path))
+	var got struct {
+		Path   string `json:"file_path"`
+		Extra  string
+		Nested map[string]string
+	}
+	err := json.Unmarshal(relativePaths(raw, dir), &got)
+	if err != nil || got.Path != filepath.Base(path) || got.Nested["file_path"] != got.Path || got.Extra != "intact" {
+		t.Fatalf("expanded path: %+v, %v", got, err)
+	}
+}
+
+func TestStagedGraphRecovery(t *testing.T) {
+	dir := t.TempDir()
+	dep := Dependency{
+		Key:        gf.ComponentKey{Purl: "pkg:golang/example.org/sdk", Version: "v1.0.0"},
+		Module:     "sdk",
+		SourcesDir: func(context.Context) (string, error) { return dir, nil },
+	}
+	miner := &fakeMiner{}
+	opts := testOptions(t, t.TempDir(), "one", miner)
+	opts.MemoryBudget = minMiningBytes
+	p := preparer{opts: opts, budget: newBudget(opts.MemoryBudget)}
+	key, err := p.graphKey(dep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []outcome{mined, fromCache} {
+		comp, how := p.prepare(t.Context(), dep, key, true)
+		if how != want || comp.Fragment != nil || comp.Stored != nil || p.budget.free != opts.MemoryBudget {
+			t.Fatalf("stage %d: unexpected retained component or reservation: %+v, %d", want, comp, how)
+		}
+	}
+	// A concurrent cache cleanup must not drop the dependency.
+	if err := os.Remove(opts.Cache.graphPath(key)); err != nil {
+		t.Fatal(err)
+	}
+	comp, how := p.prepare(t.Context(), dep, key, false)
+	if how != mined || comp.Fragment == nil || comp.Stored == nil {
+		t.Fatalf("recovery: %+v, %d", comp, how)
+	}
+
+	// A cache directory that cannot be created must leave the result in memory.
+	opts.Cache.dir = writeJAR(t, t.TempDir(), "regular-file", "")
+	comp, how = p.prepare(t.Context(), dep, key, true)
+	if how != mined || comp.Fragment == nil || comp.Stored == nil {
+		t.Fatalf("write failure: %+v, %d", comp, how)
+	}
+}
+
+func TestPrepareResolvesSnapshotOnlyOncePerKey(t *testing.T) {
+	jar := writeJAR(t, t.TempDir(), "src.jar", "sources")
+	dep := testDependency(t, "snapshot", nil, nil)
+	dep.Key.Version = "1.0-SNAPSHOT"
+	calls := 0
+	dep.SourcesJAR = func(context.Context) (string, error) {
+		calls++
+		return jar, nil
+	}
+	opts := testOptions(t, t.TempDir(), "one", &fakeMiner{})
+	deps := []Dependency{dep, testDependency(t, "other", nil, nil)}
+	_, _, err := Prepare(t.Context(), deps, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls = 0
+	_, stats, err := Prepare(t.Context(), deps, opts)
+	if err != nil || stats.Cached != 2 || calls != 1 {
+		t.Fatalf("warm cache: %+v, %v, source queries %d, want 1", stats, err, calls)
 	}
 }

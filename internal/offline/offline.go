@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -61,7 +62,8 @@ type Dependency struct {
 type Miner interface {
 	// Mine scans the sources in dir, typed by typeJARs, and returns what the
 	// miner's crypto-finder run writes: the findings report (--output) and
-	// the graph fragment (--export-graph-fragment).
+	// the graph fragment (--export-graph-fragment). The caller owns both
+	// returned buffers and may normalize paths in place.
 	Mine(ctx context.Context, dir string, typeJARs []string) (findings, fragment []byte, err error)
 	// Annotate re-detects a structural graph with the scan's ruleset
 	// (crypto-finder annotate --findings-output) and returns the annotation
@@ -155,36 +157,53 @@ func Prepare(ctx context.Context, deps []Dependency, opts Options) (map[gf.Compo
 	var stats Stats
 	prepared := 0
 	var mu sync.Mutex
-	next := make(chan Dependency)
-	var wg sync.WaitGroup
-	for range min(workers, max(len(deps), 1)) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for dep := range next {
-				started := time.Now()
-				comp, how := p.prepare(ctx, dep)
-				mu.Lock()
-				out[dep.Key] = comp
-				prepared++
-				stats.count(how, time.Since(started))
-				mu.Unlock()
-			}
-		}()
+	type stagedGraph struct {
+		dep     Dependency
+		key     string
+		how     outcome
+		elapsed time.Duration
 	}
-	order := slices.Clone(deps)
-	slices.SortStableFunc(order, func(a, b Dependency) int { return cmp.Compare(b.SizeHint, a.SizeHint) })
+	var staged []stagedGraph
+	record := func(dep Dependency, comp pr.Component, how outcome, elapsed time.Duration) {
+		mu.Lock()
+		defer mu.Unlock()
+		out[dep.Key] = comp
+		prepared++
+		stats.count(how, elapsed)
+	}
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
-		defer wg.Wait()
-		defer close(next)
-		for _, dep := range order {
-			select {
-			case next <- dep:
-			case <-ctx.Done():
+		prepareParallel(ctx, deps, workers, func(dep Dependency) {
+			started := time.Now()
+			key, err := p.graphKey(dep)
+			if err != nil {
+				record(dep, noData(dep, "offline: cannot key %s@%s: %v", dep.Module, dep.Key.Version, err), unavailable, 0)
 				return
 			}
+			stage := len(deps) > 1
+			comp, how := p.prepare(ctx, dep, key, stage)
+			elapsed := time.Since(started)
+			if stage && comp.Fragment == nil && how != unavailable {
+				mu.Lock()
+				staged = append(staged, stagedGraph{dep, key, how, elapsed})
+				mu.Unlock()
+				return
+			}
+			record(dep, comp, how, elapsed)
+		})
+		// Keep decoded graphs out of the miners' working set. Load one
+		// at a time so decompression and decoding buffers do not overlap.
+		for _, item := range staged {
+			if ctx.Err() != nil {
+				return
+			}
+			started := time.Now()
+			comp, how := p.prepare(ctx, item.dep, item.key, false)
+			if how == fromCache {
+				how = item.how
+			}
+			record(item.dep, comp, how, item.elapsed+time.Since(started))
 		}
 	}()
 	select {
@@ -197,6 +216,33 @@ func Prepare(ctx context.Context, deps []Dependency, opts Options) (map[gf.Compo
 		return nil, stats, fmt.Errorf("offline: %d of %d dependencies prepared: %w", prepared, len(deps), err)
 	}
 	return out, stats, nil
+}
+
+// prepareParallel waits for all active miners before the load pass begins.
+func prepareParallel(ctx context.Context, deps []Dependency, workers int, prepare func(Dependency)) {
+	order := slices.Clone(deps)
+	slices.SortStableFunc(order, func(a, b Dependency) int { return cmp.Compare(b.SizeHint, a.SizeHint) })
+	next := make(chan Dependency)
+	var wg sync.WaitGroup
+	for range min(workers, len(deps)) {
+		wg.Go(func() {
+			for dep := range next {
+				if ctx.Err() != nil {
+					return
+				}
+				prepare(dep)
+			}
+		})
+	}
+	defer wg.Wait()
+	defer close(next)
+	for _, dep := range order {
+		select {
+		case next <- dep:
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 type preparer struct {
@@ -212,34 +258,49 @@ func noData(dep Dependency, format string, args ...any) pr.Component {
 	return pr.Component{Code: pr.InfoNoInfo, Message: msg}
 }
 
-func (p *preparer) prepare(ctx context.Context, dep Dependency) (pr.Component, outcome) { //nolint:gocognit,gocyclo // complexity predates the lint gate; splitting it is a separate behavior-sensitive change
-	graphKey, err := p.graphKey(dep)
-	if err != nil {
-		return noData(dep, "offline: cannot key %s@%s: %v", dep.Module, dep.Key.Version, err), unavailable
-	}
+// With stage set, a successful cache write or an existing graph returns
+// an empty component for the load pass. That pass uses the normal recovery
+// path if a cache entry is corrupt or disappeared in the meantime.
+func (p *preparer) prepare(ctx context.Context, dep Dependency, graphKey string, stage bool) (pr.Component, outcome) {
 	cache := p.opts.Cache
-	graph, cached := cache.Graph(graphKey)
-	if annotation, findings, ok := cache.Annotation(graphKey, p.opts.RulesetKey); ok && cached {
-		if comp, err := p.component(dep, graph, annotation, findings); err == nil {
-			return comp, fromCache
+	if stage {
+		if info, err := os.Stat(cache.graphPath(graphKey)); err == nil && info.Mode().IsRegular() {
+			return pr.Component{}, fromCache
 		}
+		return p.mine(ctx, dep, graphKey, true)
 	}
-	if cached { //nolint:nestif // complexity predates the lint gate; splitting it is a separate behavior-sensitive change
-		annotation, findings, err := p.opts.Miner.Annotate(ctx, graph, func(ctx context.Context) (string, error) { return p.sources(ctx, dep) })
-		if err == nil {
-			sections, err := annotationSections(dep.Key, annotation, graph)
-			if err == nil {
-				if err := cache.PutAnnotation(graphKey, p.opts.RulesetKey, sections, findings); err != nil {
-					log.Warn().Err(err).Msg("Offline: could not cache an annotation")
-				}
-				if comp, err := p.component(dep, graph, sections, findings); err == nil {
-					return comp, reannotated
-				}
+	if graph, ok := cache.Graph(graphKey); ok {
+		if sections, findings, ok := cache.Annotation(graphKey, p.opts.RulesetKey); ok {
+			if comp, err := p.component(dep, graph, sections, findings); err == nil {
+				return comp, fromCache
 			}
+		}
+		comp, err := p.reannotate(ctx, dep, graphKey, graph)
+		if err == nil {
+			return comp, reannotated
 		}
 		log.Warn().Err(err).Str("dependency", dep.Module+"@"+dep.Key.Version).Msg("Offline: re-annotating the cached graph failed; mining the sources again")
 	}
+	return p.mine(ctx, dep, graphKey, false)
+}
 
+func (p *preparer) reannotate(ctx context.Context, dep Dependency, graphKey string, graph []byte) (pr.Component, error) {
+	annotation, findings, err := p.opts.Miner.Annotate(ctx, graph, func(ctx context.Context) (string, error) { return p.sources(ctx, dep) })
+	if err != nil {
+		return pr.Component{}, err
+	}
+	sections, err := annotationSections(dep.Key, annotation, graph)
+	if err != nil {
+		return pr.Component{}, err
+	}
+	if err := p.opts.Cache.PutAnnotation(graphKey, p.opts.RulesetKey, sections, findings); err != nil {
+		log.Warn().Err(err).Msg("Offline: could not cache an annotation")
+	}
+	return p.component(dep, graph, sections, findings)
+}
+
+func (p *preparer) mine(ctx context.Context, dep Dependency, graphKey string, stage bool) (pr.Component, outcome) {
+	cache := p.opts.Cache
 	dir, err := p.sources(ctx, dep)
 	if err != nil {
 		return noData(dep, "offline: %v; the dependency is not mined", err), unavailable
@@ -248,24 +309,21 @@ func (p *preparer) prepare(ctx context.Context, dep Dependency) (pr.Component, o
 	if err := p.budget.acquire(ctx, weight); err != nil {
 		return noData(dep, "offline: %v", err), unavailable
 	}
+	// Export conversion and cache writes still hold the mined graph.
+	defer p.budget.release(weight)
 	started := time.Now()
 	findings, fragment, err := p.opts.Miner.Mine(ctx, dir, dep.TypeJARs)
-	p.budget.release(weight)
 	if err != nil {
 		return noData(dep, "offline: mining %s@%s failed: %v", dep.Module, dep.Key.Version, err), unavailable
 	}
 	log.Debug().Str("dependency", dep.Module+"@"+dep.Key.Version).Int("type_jars", len(dep.TypeJARs)).
 		Dur("duration", time.Since(started)).Msg("Offline: mined")
 	findings, fragment = relativePaths(findings, dir), relativePaths(fragment, dir)
-	graph, err = gf.StructuralExport(fragment)
+	graph, err := gf.StructuralExport(fragment)
 	if err != nil {
 		return noData(dep, "offline: %s@%s: %v", dep.Module, dep.Key.Version, err), unavailable
 	}
-	full, err := gf.DecodeFragment(dep.Key, fragment)
-	if err != nil {
-		return noData(dep, "offline: %s@%s: %v", dep.Module, dep.Key.Version, err), unavailable
-	}
-	sections, err := json.Marshal(cryptoSections{full.CryptoOperations, full.SupportingCalls, full.CryptoEntryPoints})
+	sections, err := annotationSections(dep.Key, fragment, graph)
 	if err != nil {
 		return noData(dep, "offline: %s@%s: %v", dep.Module, dep.Key.Version, err), unavailable
 	}
@@ -273,6 +331,8 @@ func (p *preparer) prepare(ctx context.Context, dep Dependency) (pr.Component, o
 		log.Warn().Err(err).Msg("Offline: could not cache a graph")
 	} else if err := cache.PutAnnotation(graphKey, p.opts.RulesetKey, sections, findings); err != nil {
 		log.Warn().Err(err).Msg("Offline: could not cache an annotation")
+	} else if stage {
+		return pr.Component{}, mined
 	}
 	comp, err := p.component(dep, graph, sections, findings)
 	if err != nil {
@@ -305,16 +365,26 @@ type cryptoSections struct {
 	CryptoEntryPoints []gf.CryptoEntryPoint `json:"crypto_entry_points,omitempty"`
 }
 
-// annotationSections reads the output of annotate over graph as the miner's
-// re-annotation reads it (its crypto entry points address the graph's
-// functions, which the annotation does not repeat) and returns its crypto
-// sections.
+// annotationSections needs function keys for indexed routes. Skip the edges,
+// call anchors and other structural data already handled by DecodeProducerGraph.
 func annotationSections(key gf.ComponentKey, annotation, graph []byte) ([]byte, error) {
-	var export gf.GraphFragmentExport
-	if err := json.Unmarshal(annotation, &export); err != nil {
+	var doc struct {
+		Functions         []gf.GraphFragmentFunction         `json:"functions"`
+		CryptoAnnotations []gf.GraphFragmentCryptoOp         `json:"crypto_annotations"`
+		SupportingCalls   []gf.GraphFragmentSupporting       `json:"supporting_calls"`
+		CryptoEntryPoints []gf.GraphFragmentCryptoEntryPoint `json:"crypto_entry_points"`
+	}
+	if err := json.Unmarshal(annotation, &doc); err != nil {
 		return nil, fmt.Errorf("decode annotation: %w", err)
 	}
-	if len(export.Functions) == 0 {
+	export := gf.GraphFragmentExport{
+		Functions:         doc.Functions,
+		CryptoAnnotations: doc.CryptoAnnotations,
+		SupportingCalls:   doc.SupportingCalls,
+		CryptoEntryPoints: doc.CryptoEntryPoints,
+	}
+	// Re-annotation can omit the functions already present in the cached graph.
+	if len(export.Functions) == 0 && len(export.CryptoEntryPoints) > 0 {
 		var structural struct {
 			Functions []gf.GraphFragmentFunction `json:"functions"`
 		}
@@ -363,7 +433,7 @@ func (p *preparer) graphKey(dep Dependency) (string, error) {
 		digests = append(digests, d)
 	}
 	sources := dep.SourcesDigest
-	if sources == "" && strings.HasSuffix(dep.Key.Version, "-SNAPSHOT") {
+	if sources == "" && dep.SourcesJAR != nil && strings.HasSuffix(dep.Key.Version, "-SNAPSHOT") {
 		jar, err := dep.SourcesJAR(context.Background())
 		if err == nil {
 			sources, err = p.digest(jar)
@@ -392,7 +462,7 @@ func (p *preparer) digest(path string) (string, error) {
 	return d, nil
 }
 
-// bytesPerSourceByte estimates a dependency's mining memory from its Java
+// bytesPerSourceByte estimates a dependency's mining memory from its
 // source size, minMiningBytes is the least any dependency is given. Measured
 // on the 162 PoC dependencies mined one per process: peak RSS above the
 // process's baseline (the Java platform index, which an offline scan shares)
@@ -403,12 +473,17 @@ const (
 	minMiningBytes     = 128 << 20
 )
 
-// MemoryEstimate is the memory mining the Java sources under dir is expected
-// to take.
+// MemoryEstimate uses the Java measurements as a scheduling heuristic for
+// all source-based miners. It does not predict the final stitched graph size.
 func MemoryEstimate(dir string) int64 {
 	var total int64
 	utils.Discard(filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err == nil && d.Type().IsRegular() && strings.HasSuffix(path, ".java") {
+		if err != nil || !d.Type().IsRegular() {
+			return nil //nolint:nilerr // size estimates are best effort for unreadable paths
+		}
+		switch strings.ToLower(filepath.Ext(path)) {
+		case ".go", ".java", ".py", ".pyi", ".rs", ".rb", ".cs",
+			".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts":
 			if info, err := d.Info(); err == nil {
 				total += info.Size()
 			}
