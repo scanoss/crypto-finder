@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-30
+### Added
+- The classical assessment now names what decided its status in `decided_by`,
+  such as `TLS 1.0` or `null-cipher`, and the CBOM carries it as
+  `scanoss:classicalDecidedBy`.
+- Certificates (PEM and DER) and private keys (PEM) are reported: a certificate with its signature algorithm and public key, a private key with its algorithm and size when the key is readable.
+- In the CBOM, a certificate read from a file carries its subject, issuer, validity, serial number and SHA-256 fingerprint; one copied to several files is one component.
+- `--no-config-files` turns off the configuration file, certificate and key findings and reports source code only. In the CBOM, a file finding's evidence technique is `other` instead of `source-code-analysis`, and a cipher suite read from a file is named and listed in `cipherSuites`.
+- `pkg/configfiles.Reads` tells, from a path alone, whether a scan reads that file as configuration.
+- A scan now reads deployment configuration files (nginx, Apache, PostgreSQL, OpenSSL `.cnf`) and reports the TLS protocol versions they declare (enabled lists and minimum/maximum bounds) as `origin: "config"` assets with rule ids under `config.`.
+- Example and test data folders are skipped; a config asset has no call graph and is absent from `finding_graphs[]`.
+- Configuration files now also report the TLS key exchange groups and curves, cipher suites and signature algorithms they enable, including values passed through `ssl_conf_command` and `SSLOpenSSLConfCmd`.
+- A group the dataset knows as classical, offered beside a hybrid post-quantum group, carries `hybridOffered: "true"`: the fallback for peers without post-quantum support.
+### Changed
+- The interim report is format `1.12`: every asset carries `origin: "code"`, and the published schema describes `config_entry` for assets read from configuration files. Readers built on `github.com/scanoss/reach` v0.86.0 or older reject 1.12 reports.
+- PQC and classical status come from crypto-pqc-dataset v1.8.0 (`github.com/scanoss/reach` v0.88.0): TLS cipher suites, protocol versions and ffdhe groups are classified, and static RSA suites read `deprecated`.
+
 ## [1.11.1] - 2026-12-30
 ### Fixed
 - Offline dependency scans now account for Go, Python, JavaScript, TypeScript, Rust, Ruby and C# source sizes alongside Java when scheduling work under `--offline-memory-mb`. Each reservation lasts through graph processing and cache writes.

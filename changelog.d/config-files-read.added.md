@@ -1,2 +1,0 @@
-- A scan now reads deployment configuration files (nginx, Apache, PostgreSQL, OpenSSL `.cnf`) and reports the TLS protocol versions they declare (enabled lists and minimum/maximum bounds) as `origin: "config"` assets with rule ids under `config.`.
-- Example and test data folders are skipped; a config asset has no call graph and is absent from `finding_graphs[]`.

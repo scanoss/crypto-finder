@@ -1,2 +1,0 @@
-- The interim report is format `1.12`: every asset carries `origin: "code"`, and the published schema describes `config_entry` for assets read from configuration files. Readers built on `github.com/scanoss/reach` v0.86.0 or older reject 1.12 reports.
-- PQC and classical status come from crypto-pqc-dataset v1.8.0 (`github.com/scanoss/reach` v0.87.0): TLS cipher suites, protocol versions and ffdhe groups are classified, and static RSA suites read `deprecated`.
