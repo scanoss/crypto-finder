@@ -36,7 +36,10 @@ func ClassifyClassical(metadata map[string]string) *entities.ClassicalAssessment
 	}
 	a, _ := pqcdataset.ClassifyClassical(metadata)
 	out := &entities.ClassicalAssessment{
-		Status: string(a.Status), Family: a.Family, Reason: a.Reason, DatasetVersion: a.DatasetVersion,
+		Status: string(a.Status), Family: a.Family, DecidedBy: a.Family, Reason: a.Reason, DatasetVersion: a.DatasetVersion,
+	}
+	if a.Component != "" {
+		out.DecidedBy = a.Component
 	}
 	for _, c := range a.Citations {
 		out.Citations = append(out.Citations, entities.ClassicalCitation(c))
@@ -53,9 +56,24 @@ func ClassifyClassical(metadata map[string]string) *entities.ClassicalAssessment
 // carries none).
 func CurrentClassical(asset *entities.CryptographicAsset) *entities.ClassicalAssessment {
 	if asset.Classical != nil && compareVersions(asset.Classical.DatasetVersion, pqcdataset.Version()) >= 0 {
-		return asset.Classical
+		return withDecidedBy(asset.Classical, asset.Metadata)
 	}
 	return ClassifyClassical(asset.Metadata)
+}
+
+// withDecidedBy fills decided_by on an assessment written before the field
+// existed, when this dataset version gives the same verdict.
+func withDecidedBy(a *entities.ClassicalAssessment, metadata map[string]string) *entities.ClassicalAssessment {
+	if a.DecidedBy != "" || a.DatasetVersion != pqcdataset.Version() {
+		return a
+	}
+	now := ClassifyClassical(metadata)
+	if now == nil || now.Status != a.Status || now.Family != a.Family {
+		return a
+	}
+	out := *a
+	out.DecidedBy = now.DecidedBy
+	return &out
 }
 
 // classicalRank orders statuses from least to most severe, as the dataset
@@ -82,7 +100,7 @@ func WorseClassical(a, b *entities.ClassicalAssessment) *entities.ClassicalAsses
 
 // ClassicalProperties flattens a classical assessment into CBOM properties,
 // in a stable order, named like the PQC ones: scanoss:classicalStatus,
-// scanoss:classicalFamily, scanoss:classicalReason, one
+// scanoss:classicalFamily, scanoss:classicalDecidedBy, scanoss:classicalReason, one
 // scanoss:classicalCitation per source ("document, section <url>"),
 // scanoss:classicalMissing (comma-separated facts) and
 // scanoss:classicalDatasetVersion.
@@ -98,6 +116,7 @@ func ClassicalProperties(a *entities.ClassicalAssessment) []Property {
 		}
 	}
 	add("Family", a.Family)
+	add("DecidedBy", a.DecidedBy)
 	add("Reason", a.Reason)
 	for _, c := range a.Citations {
 		add("Citation", citationText(c))

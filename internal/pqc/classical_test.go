@@ -105,6 +105,9 @@ func TestClassicalProperties(t *testing.T) {
 	if got := props["scanoss:classicalFamily"]; !slices.Equal(got, []string{"MD5"}) {
 		t.Errorf("family = %v", got)
 	}
+	if got := props["scanoss:classicalDecidedBy"]; !slices.Equal(got, []string{"MD5"}) {
+		t.Errorf("decided_by = %v", got)
+	}
 	if len(props["scanoss:classicalReason"]) != 1 || len(props["scanoss:classicalCitation"]) == 0 || len(props["scanoss:classicalDatasetVersion"]) != 1 {
 		t.Errorf("properties = %v", props)
 	}
@@ -126,5 +129,47 @@ func TestClassicalProperties(t *testing.T) {
 	}
 	if ClassicalProperties(nil) != nil {
 		t.Error("nil assessment produced properties")
+	}
+}
+
+// decided_by names the family, or what decided a status that is no family.
+func TestClassicalDecidedBy(t *testing.T) {
+	tls := func(extra map[string]string) map[string]string {
+		m := map[string]string{"assetType": "protocol", "protocolType": "tls"}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return m
+	}
+	for _, tc := range []struct {
+		name     string
+		metadata map[string]string
+		want     string
+	}{
+		{"TLSv1", tls(map[string]string{"algorithmName": "TLSv1", "protocolVersion": "1.0"}), "TLS 1.0"},
+		{"NULL-SHA", tls(map[string]string{"algorithmName": "NULL-SHA", "protocolCipherSuites": "NULL-SHA"}), "null-cipher"},
+		{"EXP-RC4-MD5", tls(map[string]string{"algorithmName": "EXP-RC4-MD5", "protocolCipherSuites": "EXP-RC4-MD5"}), "export"},
+		{"MD5", map[string]string{"assetType": "algorithm", "algorithmFamily": "MD5", "algorithmPrimitive": "hash"}, "MD5"},
+	} {
+		if a := ClassifyClassical(tc.metadata); a == nil || a.DecidedBy != tc.want {
+			t.Errorf("%s: decided_by of %+v, want %q", tc.name, a, tc.want)
+		}
+	}
+	if a := ClassifyClassical(map[string]string{"api": "no algorithm identity"}); a != nil {
+		t.Errorf("an asset naming no algorithm was assessed: %+v", a)
+	}
+}
+
+// A current assessment written without decided_by gets it when this dataset
+// agrees with its verdict, and is left alone when it does not.
+func TestCurrentClassicalFillsDecidedBy(t *testing.T) {
+	metadata := map[string]string{"assetType": "algorithm", "algorithmFamily": "MD5"}
+	old := &entities.ClassicalAssessment{Status: "broken", Family: "MD5", DatasetVersion: pqcdataset.Version()}
+	if a := CurrentClassical(&entities.CryptographicAsset{Metadata: metadata, Classical: old}); a.DecidedBy != "MD5" || old.DecidedBy != "" {
+		t.Errorf("got %+v, stored %+v", a, old)
+	}
+	other := &entities.ClassicalAssessment{Status: "acceptable", Family: "MD5", DatasetVersion: pqcdataset.Version()}
+	if a := CurrentClassical(&entities.CryptographicAsset{Metadata: metadata, Classical: other}); a != other {
+		t.Errorf("a disagreeing assessment was changed: %+v", a)
 	}
 }
