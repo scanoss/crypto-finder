@@ -240,7 +240,10 @@ type blockingMiner struct {
 	fakeMiner
 	started chan string
 	release chan struct{}
+	dropped chan struct{}
 }
+
+func (m *blockingMiner) ReleaseMiningCache() { close(m.dropped) }
 
 func (m *blockingMiner) Mine(ctx context.Context, dir string, typeJARs []string) ([]byte, []byte, error) {
 	m.started <- dir
@@ -255,7 +258,7 @@ func (m *blockingMiner) Mine(ctx context.Context, dir string, typeJARs []string)
 func TestPrepareStopsWhenTheScanTimesOut(t *testing.T) {
 	cacheDir := t.TempDir()
 	deps := []Dependency{testDependency(t, "a", nil, nil), testDependency(t, "b", nil, nil)}
-	miner := &blockingMiner{started: make(chan string, 2), release: make(chan struct{})}
+	miner := &blockingMiner{started: make(chan string, 2), release: make(chan struct{}), dropped: make(chan struct{})}
 	opts := testOptions(t, cacheDir, "k1", miner)
 	opts.Workers = 1
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
@@ -278,14 +281,16 @@ func TestPrepareStopsWhenTheScanTimesOut(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("Prepare waited for the mine under way")
 	}
+	select {
+	case <-miner.dropped:
+		t.Fatal("released the index while a miner was still using it")
+	default:
+	}
 	close(miner.release)
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if found, _ := filepath.Glob(filepath.Join(cacheDir, "*", "rules-*", findingsFile)); len(found) > 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the abandoned mine never reached the cache")
-		}
+	select {
+	case <-miner.dropped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("did not release the index after the last worker stopped")
 	}
 	got, stats, err := Prepare(context.Background(), deps[:1], testOptions(t, cacheDir, "k1", unusedMiner{t}))
 	if err != nil || stats.Cached != 1 || got[deps[0].Key].Fragment == nil {
