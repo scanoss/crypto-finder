@@ -68,18 +68,19 @@ func init() {
 	scanCmd.Flags().StringVar(&scanOfflinePythonPackages, "offline-python-packages", "",
 		"With --offline or the online offline fallback, on a Python target: installed Python packages to mine the dependencies from (OS path-list separated: virtual environments, site-packages directories, unpacked wheels), after the project's .venv, venv and VIRTUAL_ENV. Nothing is installed, downloaded or run")
 	scanCmd.Flags().IntVar(&scanOfflineMemoryMB, "offline-memory-mb", defaultOfflineMemoryMB,
-		"With --offline or the online offline fallback: memory budget in MiB. The scan's soft memory limit (unless GOMEMLIMIT is set); half of it bounds the dependencies mined at once, estimated from their sources")
+		"With --scan-dependencies in hybrid or offline mode, apply a soft memory limit in MiB from the start of the scan unless GOMEMLIMIT is set. Half the budget bounds concurrent local analysis by estimated source size")
 }
 
 // defaultOfflineMemoryMB is the default --offline-memory-mb: the closure of an
 // internal Java test project (131 dependencies) stitches in about 9 GB.
 const defaultOfflineMemoryMB = 10240
 
-// limitOfflineMemory makes the offline budget the process's soft memory limit
-// when GOMEMLIMIT does not set one, so the garbage collector keeps the heap
-// near what the scan holds instead of letting it grow to twice that while
-// dependencies are mined. It returns the function that restores the limit.
-func limitOfflineMemory() func() {
+// A hybrid scan builds the project graph before it can ask the API what
+// to mine. Apply the same soft budget for that phase and the fallback.
+func limitDependencyScanMemory() func() {
+	if !scanDependencies || (!scanOffline && scanNoOfflineFallback) {
+		return func() {}
+	}
 	if _, set := os.LookupEnv("GOMEMLIMIT"); set || scanOfflineMemoryMB <= 0 {
 		return func() {}
 	}
@@ -148,12 +149,13 @@ func offlineReachability(ctx context.Context, plan *applicationReachabilityPlan,
 	}
 	timeout := utils.Lenient(scanutil.ParseDuration(scanTimeout))
 	miner := &inProcessMiner{
-		rules:       rules.NewManager(shared),
-		ruleDirs:    scanRuleDirs,
-		javaRuntime: javaRuntime,
-		timeout:     timeout,
-		catalogs:    cards.NewCatalogs(),
-		language:    plan.closure.Ecosystem,
+		rules:         rules.NewManager(shared),
+		ruleDirs:      scanRuleDirs,
+		javaRuntime:   javaRuntime,
+		timeout:       timeout,
+		catalogs:      cards.NewCatalogs(),
+		javaTypeIndex: callgraph.NewSharedJavaTypeIndex(),
+		language:      plan.closure.Ecosystem,
 	}
 
 	var deps []offline.Dependency
@@ -178,11 +180,6 @@ func offlineReachability(ctx context.Context, plan *applicationReachabilityPlan,
 	default:
 		deps = offlineDependencies(plan, mineKeys)
 	}
-	// Every dependency mined here indexes the Java platform once. The
-	// project's graph, built before, does not share it: a scan that mines
-	// nothing would pay for products it never reuses.
-	javaTypeIndex = callgraph.NewSharedJavaTypeIndex()
-	defer func() { javaTypeIndex = nil }()
 	span := perf.Start("dependencies.offline_prepare")
 	loaded, stats, err := offline.Prepare(ctx, deps, offline.Options{
 		Cache:        cache,
@@ -599,16 +596,23 @@ func (l *lockedRules) Info() entities.RulesInfo {
 // scan's ruleset: `scan --languages java --output F --export-graph-fragment G
 // --type-jars J DIR`, in process.
 type inProcessMiner struct {
-	rules       *rules.Manager
-	ruleDirs    []string
-	javaRuntime javaruntime.Config
-	timeout     time.Duration
+	// Shared only by the workers of this scan. A canceled scan may still
+	// have a miner finishing a graph when the next scan starts.
+	javaTypeIndex *callgraph.SharedJavaTypeIndex
+	rules         *rules.Manager
+	ruleDirs      []string
+	javaRuntime   javaruntime.Config
+	timeout       time.Duration
 	// catalogs loads the ruleset's cards once for every dependency.
 	catalogs *cards.Catalogs
 	// language is the closure's ecosystem, the language
 	// every dependency is mined in.
 	language string
 }
+
+// ReleaseMiningCache drops the platform and JAR indexes before decoding
+// cached graphs. A cache miss during recovery can mine with a nil index.
+func (m *inProcessMiner) ReleaseMiningCache() { m.javaTypeIndex = nil }
 
 // cardsLanguage is the cards scanner's language option: the cards language
 // of the ecosystem the miner mines (mineLanguage).
@@ -653,6 +657,7 @@ func (m *inProcessMiner) Mine(ctx context.Context, dir string, typeJARs []string
 	defer cancel()
 	languages := m.mineLanguageHints()
 	graphs := newGraphStore(dir, strings.Join(typeJARs, string(os.PathListSeparator)))
+	graphs.javaTypeIndex = m.javaTypeIndex
 	_, skipPatterns, skipMatcher, err := mineSetup(dir)
 	if err != nil {
 		return nil, nil, err

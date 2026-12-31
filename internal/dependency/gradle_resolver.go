@@ -191,6 +191,8 @@ func (r *GradleResolver) exportDependencyModel(ctx context.Context, targetDir, c
 		"--init-script", initPath,
 		"-q",
 		"--no-parallel",
+		// Avoid retaining a Gradle JVM during graph loading and stitching.
+		"--no-daemon",
 		"--console=plain",
 		"-Dscanoss.crypto.finder.output=" + outPath,
 	}

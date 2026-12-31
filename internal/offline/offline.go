@@ -58,7 +58,9 @@ type Dependency struct {
 }
 
 // Miner runs crypto-finder's scan of one component, the miner's path, in
-// process.
+// process. A miner dedicated to one Prepare call may additionally
+// implement ReleaseMiningCache() to discard scratch data between mining
+// and loading. It must still be able to recover an evicted entry.
 type Miner interface {
 	// Mine scans the sources in dir, typed by typeJARs, and returns what the
 	// miner's crypto-finder run writes: the findings report (--output) and
@@ -132,6 +134,26 @@ const (
 	unavailable
 )
 
+type stagedGraph struct {
+	dep        Dependency
+	key        string
+	how        outcome
+	elapsed    time.Duration
+	compressed int64
+}
+
+// loadLargestFirst puts the biggest transient decode buffers before most
+// of the retained fragments. Compressed size is a hint. An evicted entry
+// stays in the queue for the usual load and recovery path.
+func loadLargestFirst(cache *Cache, staged []stagedGraph) {
+	for i := range staged {
+		if info, err := os.Stat(cache.graphPath(staged[i].key)); err == nil {
+			staged[i].compressed = info.Size()
+		}
+	}
+	slices.SortStableFunc(staged, func(a, b stagedGraph) int { return cmp.Compare(b.compressed, a.compressed) })
+}
+
 // Prepare makes every dependency a appreach.Component: from the cache,
 // by re-annotating a cached graph with a new ruleset, or by mining its
 // sources. A dependency that cannot be mined (no sources JAR, a failed scan)
@@ -157,12 +179,6 @@ func Prepare(ctx context.Context, deps []Dependency, opts Options) (map[gf.Compo
 	var stats Stats
 	prepared := 0
 	var mu sync.Mutex
-	type stagedGraph struct {
-		dep     Dependency
-		key     string
-		how     outcome
-		elapsed time.Duration
-	}
 	var staged []stagedGraph
 	record := func(dep Dependency, comp pr.Component, how outcome, elapsed time.Duration) {
 		mu.Lock()
@@ -188,35 +204,22 @@ func Prepare(ctx context.Context, deps []Dependency, opts Options) (map[gf.Compo
 			elapsed := time.Since(started)
 			if stage && comp.Fragment == nil && how != unavailable {
 				mu.Lock()
-				staged = append(staged, stagedGraph{dep, key, how, elapsed})
+				staged = append(staged, stagedGraph{dep: dep, key: key, how: how, elapsed: elapsed})
 				mu.Unlock()
 				return
 			}
 			record(dep, comp, how, elapsed)
 		})
-		// Keep decoded graphs out of the miners' working set. Load one
-		// at a time so decompression and decoding buffers do not overlap.
-		var retry []stagedGraph
-		for _, item := range staged {
-			if ctx.Err() != nil {
-				return
-			}
-			started := time.Now()
-			comp, ok := p.load(item.dep, item.key)
-			item.elapsed += time.Since(started)
-			if !ok {
-				retry = append(retry, item)
-				continue
-			}
-			record(item.dep, comp, item.how, item.elapsed)
+		// All mining workers have stopped. Release shared indexes before
+		// allocating the decoded closure, even when cancellation lets the
+		// caller return while workers are still finishing.
+		if m, ok := opts.Miner.(interface{ ReleaseMiningCache() }); ok {
+			m.ReleaseMiningCache()
 		}
-		// Cache cleanup or corruption can require a fresh annotation or
-		// source scan. Use the same workers and budget for recovery.
-		prepareParallel(ctx, retry, workers, func(item stagedGraph) {
-			started := time.Now()
-			comp, how := p.prepare(ctx, item.dep, item.key, false)
-			record(item.dep, comp, how, item.elapsed+time.Since(started))
-		})
+		if ctx.Err() != nil {
+			return
+		}
+		p.loadStaged(ctx, staged, workers, record)
 	}()
 	select {
 	case <-finished:
@@ -266,6 +269,34 @@ func noData(dep Dependency, format string, args ...any) pr.Component {
 	msg := fmt.Sprintf(format, args...)
 	log.Warn().Str("dependency", dep.Module+"@"+dep.Key.Version).Msg("Offline: " + msg)
 	return pr.Component{Code: pr.InfoNoInfo, Message: msg}
+}
+
+// loadStaged starts only after the mining workers have drained.
+func (p *preparer) loadStaged(ctx context.Context, staged []stagedGraph, workers int, record func(Dependency, pr.Component, outcome, time.Duration)) {
+	// Keep decoded graphs out of the miners' working set. Load one
+	// at a time so decompression and decoding buffers do not overlap.
+	loadLargestFirst(p.opts.Cache, staged)
+	var retry []stagedGraph
+	for _, item := range staged {
+		if ctx.Err() != nil {
+			return
+		}
+		started := time.Now()
+		comp, ok := p.load(item.dep, item.key)
+		item.elapsed += time.Since(started)
+		if !ok {
+			retry = append(retry, item)
+			continue
+		}
+		record(item.dep, comp, item.how, item.elapsed)
+	}
+	// Cache cleanup or corruption can require a fresh annotation or
+	// source scan. Use the same workers and budget for recovery.
+	prepareParallel(ctx, retry, workers, func(item stagedGraph) {
+		started := time.Now()
+		comp, how := p.prepare(ctx, item.dep, item.key, false)
+		record(item.dep, comp, how, item.elapsed+time.Since(started))
+	})
 }
 
 // load only assembles completed cache entries. Never run a miner in the

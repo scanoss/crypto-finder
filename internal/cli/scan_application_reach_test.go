@@ -421,3 +421,17 @@ func TestGradleRuntimeProjectScope(t *testing.T) {
 		t.Error("ignored a Gradle project in a non-Java scan")
 	}
 }
+
+func TestSkippedEcosystemDistinguishesNoInfoFromResolutionFailure(t *testing.T) {
+	for _, tc := range []struct{ code, reason string }{
+		{"NO_INFO", "reachability_unavailable"},
+		{"INVALID_REQUEST", "resolution_failed"},
+		{"", "resolution_failed"},
+	} {
+		err := failure.New(failure.CodeDependencyResolutionFailed, failure.StageDependency, "test", failure.WithDetail("info_code", tc.code))
+		got := failedEcosystem("go", err)
+		if got.Reason != tc.reason || got.ErrorCode != "dependency_resolution_failed" {
+			t.Errorf("info %q: got %+v, want reason %s", tc.code, got, tc.reason)
+		}
+	}
+}

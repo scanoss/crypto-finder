@@ -183,4 +183,17 @@ exports.`+pkg.fn+` = function (x) {
 	if skipped, _ := details["deps_skipped_list"].([]any); len(skipped) != 2 {
 		t.Errorf("deps_skipped_list without the fallback = %v, want acme-sign and @acme/missing", details["deps_skipped_list"])
 	}
+
+	// A top-level NO_INFO with no package rows used to lose even the
+	// installed packages. Keep the server outcome in progress and attribute
+	// the recovered rows to the local path.
+	empty := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(api.ApplicationReachability{SchemaVersion: "1", InfoCode: "NO_INFO"})
+	}))
+	defer empty.Close()
+	got, details, stderr = scan("empty-envelope", "--api-url", empty.URL)
+	if len(got) != 2 || !reflect.DeepEqual(got, offline) || details["reachability_info_code"] != "NO_INFO" ||
+		details["deps_answered_online"] != 0.0 || details["deps_answered_offline"] != 2.0 || details["deps_skipped"] != 1.0 {
+		t.Errorf("envelope recovery got %v, offline %v, details %v\n%s", got, offline, details, stderr)
+	}
 }
