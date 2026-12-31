@@ -91,6 +91,13 @@ A response with no dependency data fails the scan with
 - **Gradle.** `./gradlew`, else `gradle`, reports the compile and runtime
   classpaths through a temporary init script. Included subprojects are the
   project, not dependencies.
+- **One version per package.** The projects of one build can resolve a package
+  at several versions. A Gradle build requests the one its main application
+  runs: a deployable project (Spring Boot, `application`, WAR, EAR, Quarkus,
+  Micronaut) before a library, then the one that packages more of the
+  workspace. A Maven build requests the highest. The others are in
+  `deps_skipped_list` with reason `other_version_requested`.
+  `--gradle-runtime-project :server` limits the closure to one Gradle project.
 - **Scopes.** The closure is the application's compile and runtime classpath
   (Maven `compile`, `provided`, `system`, `runtime`; Gradle
   `compileClasspath`, `runtimeClasspath`). Test dependencies are left out.

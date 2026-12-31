@@ -102,6 +102,9 @@ func (m WorkspaceMember) SourceNamespace() string {
 
 // ResolveResult holds the complete dependency resolution output.
 type ResolveResult struct {
+	// GradleRuntimeProject names the selected classpath. A workspace lock
+	// cannot supply dependency paths for that individual runtime.
+	GradleRuntimeProject string
 	// RootModule is the root module path (e.g., "github.com/myorg/myproject")
 	RootModule string
 	// WorkspaceMembers lists all local workspace members (for monorepo/workspace projects).
@@ -131,6 +134,11 @@ type ResolveResult struct {
 	// range, or no version at all). They have no closure, and the API cannot
 	// answer for them: their findings are unknown, reason unpinned.
 	Unpinned []UnpinnedDependency
+	// SelectedVersions, set by the Gradle resolver, maps each module to the
+	// version the build's main application runs: the first project to select
+	// it, deployable projects first, then the one that packages more of the
+	// workspace.
+	SelectedVersions map[string]string
 	// OtherVersions lists the versions of a package the closure holds at
 	// several (npm nests a copy under the package that needs it) that the
 	// request leaves out: it takes one version per package URL, and the closure

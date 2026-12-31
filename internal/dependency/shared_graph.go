@@ -97,6 +97,9 @@ const applicationNode = "\x00application"
 // or by module for a module the shared graphs hold at one version.
 func ResolvedPaths(graphs []resolve.Graph, result *ResolveResult, ecosystem string, parsed map[string]bool) map[string]Path {
 	legacy := Paths(result, parsed)
+	if result != nil && result.GradleRuntimeProject != "" {
+		return legacy
+	}
 	shared := newSharedAdjacency(graphs, result, ecosystem)
 	if !shared.usable {
 		return legacy

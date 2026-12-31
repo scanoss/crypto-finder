@@ -118,6 +118,14 @@ func (c *npmCollector) chooseVersions() map[Ref]Ref {
 // installed is requested, else the highest semver; the others are listed in
 // OtherVersions, and an edge to one of them points at the kept version.
 func KeepOneNpmVersionAcrossRoots(result *ResolveResult) {
+	keepOneVersion(result, npmAcrossRootsPreferred)
+}
+
+// keepOneVersion keeps, of each package result holds at several versions, the
+// one preferred over the others. The others are listed in OtherVersions,
+// edges to them point at the kept version, and what only they required moves
+// to UnderOtherVersions.
+func keepOneVersion(result *ResolveResult, preferred func(a, b Dependency) bool) {
 	byModule := map[string][]Dependency{}
 	for _, dep := range result.Dependencies {
 		byModule[dep.Module] = append(byModule[dep.Module], dep)
@@ -128,7 +136,7 @@ func KeepOneNpmVersionAcrossRoots(result *ResolveResult) {
 		versions := byModule[dep.Module]
 		best := versions[0]
 		for _, v := range versions[1:] {
-			if npmAcrossRootsPreferred(v, best) {
+			if preferred(v, best) {
 				best = v
 			}
 		}
@@ -151,7 +159,7 @@ func KeepOneNpmVersionAcrossRoots(result *ResolveResult) {
 	result.Dependencies = kept
 	droppedEdges := map[Ref][]Ref{}
 	for other := range redirect {
-		droppedEdges[other] = result.VersionedGraph[other.Key()]
+		droppedEdges[other] = slices.Concat(result.VersionedGraph[other.Key()], result.OmittedEdges[other.Key()])
 	}
 	if len(redirect) > 0 {
 		redirectVersionedGraph(result.VersionedGraph, redirect)
@@ -164,12 +172,14 @@ func KeepOneNpmVersionAcrossRoots(result *ResolveResult) {
 	result.UnderOtherVersions = npmOtherVersions(result.UnderOtherVersions, result.Dependencies)
 }
 
-// npmIncoming is the set of refs some edge of graph points at.
-func npmIncoming(graph map[string][]Ref) map[Ref]bool {
+// npmIncoming is the set of refs some edge of graphs points at.
+func npmIncoming(graphs ...map[string][]Ref) map[Ref]bool {
 	incoming := map[Ref]bool{}
-	for _, children := range graph {
-		for _, child := range children {
-			incoming[child] = true
+	for _, graph := range graphs {
+		for _, children := range graph {
+			for _, child := range children {
+				incoming[child] = true
+			}
 		}
 	}
 	return incoming
@@ -192,7 +202,7 @@ func npmDropUnderOtherVersions(result *ResolveResult, droppedEdges map[Ref][]Ref
 		}
 	}
 	for len(candidates) > 0 {
-		incoming := npmIncoming(result.VersionedGraph)
+		incoming := npmIncoming(result.VersionedGraph, result.OmittedEdges)
 		next := map[Ref]bool{}
 		kept := result.Dependencies[:0]
 		for _, dep := range result.Dependencies {
@@ -202,10 +212,11 @@ func npmDropUnderOtherVersions(result *ResolveResult, droppedEdges map[Ref][]Ref
 				continue
 			}
 			result.UnderOtherVersions = append(result.UnderOtherVersions, Dependency{Module: dep.Module, Version: dep.Version})
-			for _, child := range result.VersionedGraph[ref.Key()] {
+			for _, child := range slices.Concat(result.VersionedGraph[ref.Key()], result.OmittedEdges[ref.Key()]) {
 				next[child] = true
 			}
 			delete(result.VersionedGraph, ref.Key())
+			delete(result.OmittedEdges, ref.Key())
 		}
 		result.Dependencies = kept
 		candidates = next

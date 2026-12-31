@@ -39,16 +39,21 @@ type gradleWorkspaceMember struct {
 }
 
 type gradleResolveOutput struct {
+	RuntimeProject   string                   `json:"runtimeProject"`
 	RootModule       string                   `json:"rootModule"`
 	WorkspaceMembers []gradleWorkspaceMember  `json:"workspaceMembers"`
 	Dependencies     []gradleDependencyRecord `json:"dependencies"`
 	VersionedGraph   map[string][]Ref         `json:"versionedGraph"`
+	// VersionsFrom is the project whose version selections come first.
+	VersionsFrom     string            `json:"versionsFrom"`
+	SelectedVersions map[string]string `json:"selectedVersions"`
 }
 
 // GradleResolver resolves Java/Gradle dependencies using the Gradle wrapper or Gradle CLI.
 type GradleResolver struct {
-	javaRuntime javaruntime.Config
-	lookPath    func(string) (string, error)
+	runtimeProject string
+	javaRuntime    javaruntime.Config
+	lookPath       func(string) (string, error)
 }
 
 // NewGradleResolver creates a new Gradle dependency resolver.
@@ -85,10 +90,12 @@ func (r *GradleResolver) Resolve(ctx context.Context, targetDir string) (*Resolv
 	}
 
 	result := &ResolveResult{
-		RootModule:     output.RootModule,
-		Dependencies:   make([]Dependency, 0, len(output.Dependencies)),
-		Graph:          legacyGraphFromVersioned(output.VersionedGraph),
-		VersionedGraph: output.VersionedGraph,
+		RootModule:           output.RootModule,
+		GradleRuntimeProject: output.RuntimeProject,
+		Dependencies:         make([]Dependency, 0, len(output.Dependencies)),
+		Graph:                legacyGraphFromVersioned(output.VersionedGraph),
+		VersionedGraph:       output.VersionedGraph,
+		SelectedVersions:     output.SelectedVersions,
 	}
 
 	if len(output.WorkspaceMembers) > 1 {
@@ -134,6 +141,7 @@ func (r *GradleResolver) Resolve(ctx context.Context, targetDir string) (*Resolv
 		Int("total", len(result.Dependencies)).
 		Int("withSources", withSources).
 		Str("root", result.RootModule).
+		Str("versions_from", output.VersionsFrom).
 		Msg("Resolved Gradle dependencies")
 
 	return result, nil
@@ -187,8 +195,11 @@ func (r *GradleResolver) exportDependencyModel(ctx context.Context, targetDir, c
 		"--no-daemon",
 		"--console=plain",
 		"-Dscanoss.crypto.finder.output=" + outPath,
-		gradleExportTaskName,
 	}
+	if r.runtimeProject != "" {
+		args = append(args, "-Dscanoss.crypto.finder.runtimeProject="+r.runtimeProject)
+	}
+	args = append(args, gradleExportTaskName)
 
 	// #nosec G702 -- exec.CommandContext does not invoke a shell; command comes from the Gradle wrapper path or a PATH lookup for gradle.
 	cmd := exec.CommandContext(ctx, command, args...)
@@ -232,6 +243,10 @@ func (r *GradleResolver) exportDependencyModel(ctx context.Context, targetDir, c
 		)
 	}
 
+	if result.RuntimeProject != r.runtimeProject {
+		return nil, failure.New(failure.CodeGradleExportFailed, failure.StageDependency,
+			fmt.Sprintf("Gradle exported runtime project %q, requested %q", result.RuntimeProject, r.runtimeProject))
+	}
 	result.Dependencies = canonicalGradleDependencies(result.Dependencies)
 	if result.VersionedGraph == nil {
 		result.VersionedGraph = make(map[string][]Ref)

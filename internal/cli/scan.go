@@ -104,6 +104,7 @@ var (
 	scanRuleset                  string
 	scanNoDedup                  bool
 	scanDependencies             bool
+	scanGradleRuntimeProject     string
 	scanIncludeTests             bool
 	scanNoDefaultExclusions      bool     // --no-default-exclusions flag
 	scanExcludePatterns          []string // --exclude flag (repeatable)
@@ -193,6 +194,8 @@ func init() {
 			"the project reaches it: resolve the pinned dependency closure and ask the SCANOSS API in one request "+
 			"(/v3/cryptography/reachability/application) for every dependency finding and its verdict. Dependencies the API has no data "+
 			"for are mined locally (see --no-offline-fallback); --offline mines every dependency locally")
+	scanCmd.Flags().StringVar(&scanGradleRuntimeProject, "gradle-runtime-project", "",
+		"With --scan-dependencies, resolve Java dependencies from one Gradle project's runtimeClasspath (absolute project path, e.g. :server). Project source scanning remains workspace-wide.")
 	scanCmd.Flags().BoolVar(&scanIncludeTests, "include-tests", false, "Include test sources in findings")
 	scanCmd.Flags().BoolVar(&scanNoDefaultExclusions, "no-default-exclusions", false,
 		"Disable the built-in default exclusions (docs, vendor, node_modules, shaded, generated protobuf stubs, ...). "+
@@ -930,6 +933,11 @@ func runScan(cmd *cobra.Command, args []string) (runErr error) {
 	if err != nil {
 		// No message of its own: the cause is the whole message, printed once.
 		return failure.WrapUnknown(err, failure.CodeInvalidArguments, failure.StageInput, "")
+	}
+	if cmd.Flags().Changed("gradle-runtime-project") {
+		if err := validateGradleScope(target, scanGradleRuntimeProject, scanDependencies); err != nil {
+			return failure.WrapUnknown(err, failure.CodeInvalidArguments, failure.StageInput, "")
+		}
 	}
 	scanLanguages = normalizedLanguages
 	if scanOffline && !scanDependencies {
