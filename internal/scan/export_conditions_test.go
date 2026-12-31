@@ -223,6 +223,21 @@ func TestExportCallGraph_ServedConditionsPassThrough(t *testing.T) {
 	}
 }
 
+// A served frame may not say where it was called from. The application frame
+// before it then has no known call to place, so it must claim nothing: an empty
+// list would say that the call is unconditional.
+func TestExportCallGraph_ServedFrameWithoutCallSite(t *testing.T) {
+	t.Parallel()
+	document := conditionsExport(t, `[[
+		{"function_key":"example.com/app.digest","function_name":"digest"},
+		{"function_key":"example.com/lib.old#1","function_name":"old"}
+	]]`)
+	got := frameConditions(t, document, "dep")
+	if len(got) != 2 || got[0] != nil {
+		t.Errorf("served conditions = %+v, want none on the application frame", got)
+	}
+}
+
 // The 6.19 schema rejects a malformed value of each field a condition has.
 func TestCallgraphSchema619_RejectsMalformedConditions(t *testing.T) {
 	t.Parallel()
