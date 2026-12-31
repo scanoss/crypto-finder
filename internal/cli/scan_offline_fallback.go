@@ -35,7 +35,7 @@ var scanNoOfflineFallback bool
 
 func init() {
 	scanCmd.Flags().BoolVar(&scanNoOfflineFallback, "no-offline-fallback", false,
-		"With --scan-dependencies (online): do not mine locally the dependencies the SCANOSS API holds no reachability data for; their findings are left out, as the API answered")
+		"With --scan-dependencies (online): disable local analysis when the API has no reachability data for a dependency or the whole request")
 }
 
 // offlineAnswerer answers locally the request's dependencies pinned under
@@ -81,7 +81,32 @@ func onlineReachability(ctx context.Context, client *api.Client, request *api.Ap
 	if local == nil {
 		return answer, nil, nil
 	}
+	if answer.InfoCode == string(pr.InfoNoInfo) && len(answer.Dependencies) == 0 && len(request.Dependencies) > 0 {
+		return recoverMissingEnvelope(ctx, request.Dependencies, answer, local)
+	}
 	return answer, fillWithoutDataOffline(ctx, answer, local), nil
+}
+
+// A request-level NO_INFO has no rows for the per-dependency fallback
+// to visit. Treat each requested pin as missing, keeping the service's
+// original status and byte counts. Commit the rows only if the local path
+// answered at least one pin, so a failed scan stays a failure.
+func recoverMissingEnvelope(ctx context.Context, pins []api.ApplicationDependency, answer *api.ApplicationReachability, local offlineAnswerer) (*api.ApplicationReachability, *offlineFallbackReport, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, failure.WrapUnknown(err, failure.CodeDependencyResolutionFailed, failure.StageDependency, "application reachability fallback")
+	}
+	candidate := *answer
+	candidate.Dependencies = make([]api.ApplicationDependencyAnswer, len(pins))
+	for i, pin := range pins {
+		candidate.Dependencies[i] = api.ApplicationDependencyAnswer{
+			Purl: pin.Purl, Version: pin.Version, Direct: pin.Direct, InfoCode: answer.InfoCode,
+		}
+	}
+	report := fillWithoutDataOffline(ctx, &candidate, local)
+	if len(report.answered) == 0 {
+		return answer, report, nil
+	}
+	return &candidate, report, nil
 }
 
 // fallbackReserveMax caps the time fallbackContext keeps back for the rest of

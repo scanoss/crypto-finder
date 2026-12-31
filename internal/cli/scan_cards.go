@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/scanoss/reach/callgraph"
 	"github.com/scanoss/reach/graphfrag"
 	"github.com/scanoss/reach/javaruntime"
 	"github.com/scanoss/reach/skip"
@@ -95,9 +96,11 @@ func cardsFragmentBuilder(graphs *graphStore, target, ecosystem string, javaRunt
 // compiled JARs in a dependency scan), the types every graph of the scan is
 // built with. A nil store keeps nothing and has no type-only JARs.
 type graphStore struct {
-	mu       sync.Mutex
-	target   string
-	typeJARs string
+	// Set before the scan starts and read only by its graph builders.
+	javaTypeIndex *callgraph.SharedJavaTypeIndex
+	mu            sync.Mutex
+	target        string
+	typeJARs      string
 	// typePackages are the scan's Python type-only packages
 	// (--type-packages), an OS path list.
 	typePackages string
@@ -111,6 +114,13 @@ type graphStore struct {
 // typed by typeJARs (an OS path list).
 func newGraphStore(target, typeJARs string) *graphStore {
 	return &graphStore{target: cleanAbs(target), typeJARs: typeJARs, results: make(map[string]*engine.DepScanResult)}
+}
+
+func (s *graphStore) sharedJavaIndex() *callgraph.SharedJavaTypeIndex {
+	if s == nil {
+		return nil
+	}
+	return s.javaTypeIndex
 }
 
 // typeJARList is the scan's type-only JARs as an OS path list.

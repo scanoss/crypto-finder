@@ -391,3 +391,17 @@ main();
 		t.Errorf("callers of the dependency in the request = %v with %d functions left out, want [live] and at least one left out", callers, unreachable)
 	}
 }
+
+func TestSkippedEcosystemDistinguishesNoInfoFromResolutionFailure(t *testing.T) {
+	for _, tc := range []struct{ code, reason string }{
+		{"NO_INFO", "reachability_unavailable"},
+		{"INVALID_REQUEST", "resolution_failed"},
+		{"", "resolution_failed"},
+	} {
+		err := failure.New(failure.CodeDependencyResolutionFailed, failure.StageDependency, "test", failure.WithDetail("info_code", tc.code))
+		got := failedEcosystem("go", err)
+		if got.Reason != tc.reason || got.ErrorCode != "dependency_resolution_failed" {
+			t.Errorf("info %q: got %+v, want reason %s", tc.code, got, tc.reason)
+		}
+	}
+}

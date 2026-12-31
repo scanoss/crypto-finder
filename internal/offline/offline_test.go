@@ -240,7 +240,10 @@ type blockingMiner struct {
 	fakeMiner
 	started chan string
 	release chan struct{}
+	dropped chan struct{}
 }
+
+func (m *blockingMiner) ReleaseMiningCache() { close(m.dropped) }
 
 func (m *blockingMiner) Mine(ctx context.Context, dir string, typeJARs []string) ([]byte, []byte, error) {
 	m.started <- dir
@@ -255,7 +258,7 @@ func (m *blockingMiner) Mine(ctx context.Context, dir string, typeJARs []string)
 func TestPrepareStopsWhenTheScanTimesOut(t *testing.T) {
 	cacheDir := t.TempDir()
 	deps := []Dependency{testDependency(t, "a", nil, nil), testDependency(t, "b", nil, nil)}
-	miner := &blockingMiner{started: make(chan string, 2), release: make(chan struct{})}
+	miner := &blockingMiner{started: make(chan string, 2), release: make(chan struct{}), dropped: make(chan struct{})}
 	opts := testOptions(t, cacheDir, "k1", miner)
 	opts.Workers = 1
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
@@ -278,14 +281,16 @@ func TestPrepareStopsWhenTheScanTimesOut(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("Prepare waited for the mine under way")
 	}
+	select {
+	case <-miner.dropped:
+		t.Fatal("released the index while a miner was still using it")
+	default:
+	}
 	close(miner.release)
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if found, _ := filepath.Glob(filepath.Join(cacheDir, "*", "rules-*", findingsFile)); len(found) > 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the abandoned mine never reached the cache")
-		}
+	select {
+	case <-miner.dropped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("did not release the index after the last worker stopped")
 	}
 	got, stats, err := Prepare(context.Background(), deps[:1], testOptions(t, cacheDir, "k1", unusedMiner{t}))
 	if err != nil || stats.Cached != 1 || got[deps[0].Key].Fragment == nil {
@@ -588,5 +593,68 @@ func TestStagedWorkUsesWorkers(t *testing.T) {
 				t.Fatalf("unexpected recovery: %+v", stats)
 			}
 		})
+	}
+}
+
+// The hook runs after both miners finish and before a staged graph is read.
+// Simulate eviction at that boundary. Recovery must still be able to mine.
+type evictingMiner struct {
+	fakeMiner
+	cache      *Cache
+	key        string
+	releasedAt int
+	err        error
+}
+
+func (m *evictingMiner) ReleaseMiningCache() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.releasedAt = len(m.mined)
+	m.err = os.Remove(m.cache.graphPath(m.key))
+}
+
+func TestReleaseMiningCacheBeforeStagedLoad(t *testing.T) {
+	deps := []Dependency{testDependency(t, "a", nil, nil), testDependency(t, "b", nil, nil)}
+	miner := &evictingMiner{}
+	opts := testOptions(t, t.TempDir(), "one", miner)
+	miner.cache = opts.Cache
+	p := preparer{opts: opts}
+	key, err := p.graphKey(deps[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	miner.key = key
+	loaded, stats, err := Prepare(t.Context(), deps, opts)
+	if err != nil || miner.err != nil || miner.releasedAt != 2 || len(miner.mined) != 3 || stats.Mined != 2 {
+		t.Fatalf("release after %d mines, %d total, %v, stats %+v, prepare %v", miner.releasedAt, len(miner.mined), miner.err, stats, err)
+	}
+	for _, dep := range deps {
+		if loaded[dep.Key].Fragment == nil {
+			t.Fatalf("missing graph after eviction for %v", dep.Key)
+		}
+	}
+}
+
+func TestLoadLargestFirst(t *testing.T) {
+	opts := testOptions(t, t.TempDir(), "one", &fakeMiner{})
+	for _, key := range []string{"small", "large", "tie"} {
+		path := opts.Cache.graphPath(key)
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		payload := "x"
+		if key == "large" {
+			payload = "longer"
+		}
+		if err := os.WriteFile(path, []byte(payload), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	staged := []stagedGraph{{key: "evicted"}, {key: "small"}, {key: "large"}, {key: "tie"}}
+	loadLargestFirst(opts.Cache, staged)
+	for i, want := range []string{"large", "small", "tie", "evicted"} {
+		if staged[i].key != want {
+			t.Fatalf("entry %d = %s, want %s", i, staged[i].key, want)
+		}
 	}
 }

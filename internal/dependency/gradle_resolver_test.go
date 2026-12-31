@@ -103,7 +103,7 @@ exit 0
 	}
 }
 
-func TestGradleResolver_Resolve_DisablesParallelExecution(t *testing.T) {
+func TestGradleResolver_Resolve_UsesSerialSingleUseBuild(t *testing.T) {
 	home := t.TempDir()
 	setTestHome(t, home)
 
@@ -141,8 +141,10 @@ exit 0
 	if err != nil {
 		t.Fatalf("read args capture: %v", err)
 	}
-	if !strings.Contains(string(data), "--no-parallel\n") {
-		t.Fatalf("expected --no-parallel in Gradle args, got:\n%s", data)
+	for _, flag := range []string{"--no-parallel", "--no-daemon"} {
+		if !strings.Contains(string(data), flag+"\n") {
+			t.Errorf("expected %s in Gradle args, got:\n%s", flag, data)
+		}
 	}
 }
 
