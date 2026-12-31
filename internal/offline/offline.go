@@ -219,30 +219,7 @@ func Prepare(ctx context.Context, deps []Dependency, opts Options) (map[gf.Compo
 		if ctx.Err() != nil {
 			return
 		}
-		// Keep decoded graphs out of the miners' working set. Load one
-		// at a time so decompression and decoding buffers do not overlap.
-		loadLargestFirst(opts.Cache, staged)
-		var retry []stagedGraph
-		for _, item := range staged {
-			if ctx.Err() != nil {
-				return
-			}
-			started := time.Now()
-			comp, ok := p.load(item.dep, item.key)
-			item.elapsed += time.Since(started)
-			if !ok {
-				retry = append(retry, item)
-				continue
-			}
-			record(item.dep, comp, item.how, item.elapsed)
-		}
-		// Cache cleanup or corruption can require a fresh annotation or
-		// source scan. Use the same workers and budget for recovery.
-		prepareParallel(ctx, retry, workers, func(item stagedGraph) {
-			started := time.Now()
-			comp, how := p.prepare(ctx, item.dep, item.key, false)
-			record(item.dep, comp, how, item.elapsed+time.Since(started))
-		})
+		p.loadStaged(ctx, staged, workers, record)
 	}()
 	select {
 	case <-finished:
@@ -292,6 +269,34 @@ func noData(dep Dependency, format string, args ...any) pr.Component {
 	msg := fmt.Sprintf(format, args...)
 	log.Warn().Str("dependency", dep.Module+"@"+dep.Key.Version).Msg("Offline: " + msg)
 	return pr.Component{Code: pr.InfoNoInfo, Message: msg}
+}
+
+// loadStaged starts only after the mining workers have drained.
+func (p *preparer) loadStaged(ctx context.Context, staged []stagedGraph, workers int, record func(Dependency, pr.Component, outcome, time.Duration)) {
+	// Keep decoded graphs out of the miners' working set. Load one
+	// at a time so decompression and decoding buffers do not overlap.
+	loadLargestFirst(p.opts.Cache, staged)
+	var retry []stagedGraph
+	for _, item := range staged {
+		if ctx.Err() != nil {
+			return
+		}
+		started := time.Now()
+		comp, ok := p.load(item.dep, item.key)
+		item.elapsed += time.Since(started)
+		if !ok {
+			retry = append(retry, item)
+			continue
+		}
+		record(item.dep, comp, item.how, item.elapsed)
+	}
+	// Cache cleanup or corruption can require a fresh annotation or
+	// source scan. Use the same workers and budget for recovery.
+	prepareParallel(ctx, retry, workers, func(item stagedGraph) {
+		started := time.Now()
+		comp, how := p.prepare(ctx, item.dep, item.key, false)
+		record(item.dep, comp, how, item.elapsed+time.Since(started))
+	})
 }
 
 // load only assembles completed cache entries. Never run a miner in the
