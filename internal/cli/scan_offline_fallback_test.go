@@ -330,3 +330,93 @@ func TestOfflineFallbackRepairsBlockedDescendant(t *testing.T) {
 		})
 	}
 }
+
+// A service can report NO_INFO for the entire request instead of listing
+// individual missing components. Exercise the real HTTP client and fallback.
+func TestOnlineReachabilityEnvelopeWithoutRows(t *testing.T) {
+	request := &api.ApplicationReachabilityRequest{
+		SchemaVersion: "1",
+		Dependencies: []api.ApplicationDependency{
+			{Purl: fallbackPurlB, Version: "2.0", Direct: true, Requires: []string{fallbackPurlC}},
+			{Purl: fallbackPurlC, Version: "3.0"},
+		},
+	}
+	clientFor := func(t *testing.T, code string, status int) *api.Client {
+		t.Helper()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			if err := json.NewEncoder(w).Encode(api.ApplicationReachability{SchemaVersion: "1", InfoCode: code, InfoMessage: "no graph data"}); err != nil {
+				t.Errorf("write response: %v", err)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		return api.NewClientWithHTTPClient(srv.URL, "test", srv.Client(), api.WithAllowHTTP(true))
+	}
+	t.Run("restore pinned rows and retain service outcome", func(t *testing.T) {
+		reqs := 0
+		got, report, err := onlineReachability(context.Background(), clientFor(t, "NO_INFO", 200), request, func(_ context.Context, purls []string) (*api.ApplicationReachability, error) {
+			reqs++
+			if !slices.Equal(purls, []string{fallbackPurlB, fallbackPurlC}) {
+				t.Fatalf("incorrect local selection: %q", purls)
+			}
+			return localAnswer(), nil
+		})
+		if err != nil || reqs != 1 || len(got.Dependencies) != 2 || report == nil || !report.ran {
+			t.Fatalf("local calls %d, answer %+v, report %+v, error %v", reqs, got, report, err)
+		}
+		if got.InfoCode != "NO_INFO" || got.InfoMessage != "no graph data" || got.RequestBytes == 0 || got.ResponseBytes == 0 {
+			t.Fatalf("lost service metadata: %+v", got)
+		}
+		b, c := got.Dependencies[0], got.Dependencies[1]
+		if b.Purl != fallbackPurlB || !b.Direct || b.InfoCode != "READY" || len(b.Findings) != 1 || got.Summary.Unreachable != 1 ||
+			c.Purl != fallbackPurlC || c.Direct || c.InfoCode != "NO_INFO" || !strings.Contains(report.failed[fallbackKey(c.Purl, c.Version)], "boom") {
+			t.Fatalf("wrong partial recovery: %+v %+v", got, report)
+		}
+		details := map[string]any{"deps_scanned": 1}
+		addOfflineFallbackDetails(details, report)
+		if details["deps_answered_online"] != 0 || details["deps_answered_offline"] != 1 {
+			t.Fatalf("wrong attribution: %+v", details)
+		}
+	})
+	t.Run("no recovery keeps the failure", func(t *testing.T) {
+		attempts := 0
+		for _, failure := range []error{nil, context.DeadlineExceeded, errors.New("source unavailable")} {
+			got, report, err := onlineReachability(context.Background(), clientFor(t, "NO_INFO", 200), request, func(context.Context, []string) (*api.ApplicationReachability, error) {
+				attempts++
+				return &api.ApplicationReachability{InfoCode: "NO_INFO"}, failure
+			})
+			if err != nil || len(got.Dependencies) != 0 || got.InfoCode != "NO_INFO" || !report.ran {
+				t.Fatalf("unexpected success: %+v %+v %v", got, report, err)
+			}
+		}
+		if attempts != 3 {
+			t.Fatalf("attempts=%d", attempts)
+		}
+	})
+	for _, code := range []string{"INVALID_REQUEST", "UNSUPPORTED_SCHEMA", "READY", "PROCESSING", ""} {
+		t.Run("leave "+code, func(t *testing.T) {
+			got, _, err := onlineReachability(context.Background(), clientFor(t, code, 200), request, func(context.Context, []string) (*api.ApplicationReachability, error) {
+				t.Fatal("unexpected fallback")
+				return nil, nil
+			})
+			if err != nil || got.InfoCode != code || len(got.Dependencies) != 0 {
+				t.Fatalf("changed envelope: %+v %v", got, err)
+			}
+		})
+	}
+	t.Run("disabled", func(t *testing.T) {
+		got, report, err := onlineReachability(context.Background(), clientFor(t, "NO_INFO", 200), request, nil)
+		if err != nil || report != nil || len(got.Dependencies) != 0 || got.InfoCode != "NO_INFO" {
+			t.Fatalf("disabled: %+v %+v %v", got, report, err)
+		}
+	})
+	t.Run("auth failure", func(t *testing.T) {
+		_, _, err := onlineReachability(context.Background(), clientFor(t, "NO_INFO", http.StatusUnauthorized), request, func(context.Context, []string) (*api.ApplicationReachability, error) {
+			t.Fatal("unexpected fallback")
+			return nil, nil
+		})
+		if err == nil {
+			t.Fatal("missing HTTP error")
+		}
+	})
+}

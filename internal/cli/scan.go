@@ -104,6 +104,7 @@ var (
 	scanRuleset                  string
 	scanNoDedup                  bool
 	scanDependencies             bool
+	scanGradleRuntimeProject     string
 	scanIncludeTests             bool
 	scanNoDefaultExclusions      bool     // --no-default-exclusions flag
 	scanExcludePatterns          []string // --exclude flag (repeatable)
@@ -193,6 +194,8 @@ func init() {
 			"the project reaches it: resolve the pinned dependency closure and ask the SCANOSS API in one request "+
 			"(/v3/cryptography/reachability/application) for every dependency finding and its verdict. Dependencies the API has no data "+
 			"for are mined locally (see --no-offline-fallback); --offline mines every dependency locally")
+	scanCmd.Flags().StringVar(&scanGradleRuntimeProject, "gradle-runtime-project", "",
+		"With --scan-dependencies, resolve Java dependencies from one Gradle project's runtimeClasspath (absolute project path, e.g. :server). Project source scanning remains workspace-wide.")
 	scanCmd.Flags().BoolVar(&scanIncludeTests, "include-tests", false, "Include test sources in findings")
 	scanCmd.Flags().BoolVar(&scanNoDefaultExclusions, "no-default-exclusions", false,
 		"Disable the built-in default exclusions (docs, vendor, node_modules, shaded, generated protobuf stubs, ...). "+
@@ -388,7 +391,7 @@ func resolveJavaRuntimeConfig(cfg *config.Config) (javaruntime.Config, error) {
 	return javaruntime.NewConfig(major, homes)
 }
 
-func newCallGraphBuilder(ecosystem string, javaRuntime javaruntime.Config, includeTests bool, skipMatcher skip.SkipMatcher) (*callgraph.Builder, error) {
+func newCallGraphBuilder(ecosystem string, javaRuntime javaruntime.Config, includeTests bool, skipMatcher skip.SkipMatcher, javaTypeIndex *callgraph.SharedJavaTypeIndex) (*callgraph.Builder, error) {
 	cgParser := callgraph.NewParserForEcosystem(ecosystem, callgraph.WithIncludeTests(includeTests))
 	if cgParser == nil {
 		return nil, fmt.Errorf("call graph export is not supported for ecosystem %q", ecosystem)
@@ -397,7 +400,7 @@ func newCallGraphBuilder(ecosystem string, javaRuntime javaruntime.Config, inclu
 	cgBuilder := callgraph.NewBuilderForEcosystem(ecosystem, cgParser)
 	cgBuilder.SetSkipMatcher(skipMatcher)
 	if typeResolver := callgraph.NewTypeResolverForEcosystem(ecosystem, javaRuntime); typeResolver != nil {
-		configureTypeResolverCaches(typeResolver)
+		configureTypeResolverCaches(typeResolver, javaTypeIndex)
 		cgBuilder.SetTypeResolver(typeResolver)
 	}
 
@@ -433,19 +436,13 @@ func javaHomeTried(runtime javaruntime.Config) (home, source string) {
 	return strings.TrimSpace(os.Getenv("JAVA_HOME")), "JAVA_HOME"
 }
 
-// javaTypeIndex, when set, is shared by the Java type resolver of every call
-// graph this process builds, so building many graphs indexes the Java
-// platform and each type JAR once. A mode that builds many graphs in one
-// process sets it; a single scan leaves it nil.
-var javaTypeIndex *callgraph.SharedJavaTypeIndex
-
 // configureTypeResolverCaches injects an on-disk cache into a type
 // resolver that supports one, when that ecosystem-specific cache type
 // assertion matches. Extracted from newCallGraphBuilder to keep that
 // function's nesting flat as ecosystem-specific cache wiring grows
 // (row 14, python-parser-parity-2, mirrors the pre-existing Java
 // bytecode-cache wiring).
-func configureTypeResolverCaches(typeResolver callgraph.TypeResolver) {
+func configureTypeResolverCaches(typeResolver callgraph.TypeResolver, javaTypeIndex *callgraph.SharedJavaTypeIndex) {
 	javaResolver, isJava := typeResolver.(*callgraph.JavaBytecodeTypeResolver)
 	pythonResolver, isPython := typeResolver.(*callgraph.PythonTypeResolverChain)
 	if !isJava && !isPython {
@@ -608,7 +605,7 @@ func buildStandaloneCallGraphResultForEcosystem(graphs *graphStore, target strin
 	var cgBuilder *callgraph.Builder
 	if withTypeResolution {
 		var err error
-		cgBuilder, err = newCallGraphBuilder(ecosystem, javaRuntime, includeTests, skipMatcher)
+		cgBuilder, err = newCallGraphBuilder(ecosystem, javaRuntime, includeTests, skipMatcher, graphs.sharedJavaIndex())
 		if err != nil {
 			return nil, err
 		}
@@ -920,9 +917,7 @@ func runScan(cmd *cobra.Command, args []string) (runErr error) {
 	target := args[0]
 	graphs := newGraphStore(target, scanTypeJARs)
 	graphs.typePackages = scanTypePackages
-	if scanOffline && scanDependencies {
-		defer limitOfflineMemory()()
-	}
+	defer limitDependencyScanMemory()()
 
 	// Validate flags
 	normalizedLanguages, err := scanutil.ValidateFlags(target, scanutil.ValidationOptions{
@@ -938,6 +933,11 @@ func runScan(cmd *cobra.Command, args []string) (runErr error) {
 	if err != nil {
 		// No message of its own: the cause is the whole message, printed once.
 		return failure.WrapUnknown(err, failure.CodeInvalidArguments, failure.StageInput, "")
+	}
+	if cmd.Flags().Changed("gradle-runtime-project") {
+		if err := validateGradleScope(target, scanGradleRuntimeProject, scanDependencies); err != nil {
+			return failure.WrapUnknown(err, failure.CodeInvalidArguments, failure.StageInput, "")
+		}
 	}
 	scanLanguages = normalizedLanguages
 	if scanOffline && !scanDependencies {

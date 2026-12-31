@@ -49,6 +49,11 @@ func NewJavaResolver() *JavaResolver {
 	}
 }
 
+// SetGradleRuntimeProject selects one runtime classpath by absolute Gradle project path.
+func (r *JavaResolver) SetGradleRuntimeProject(path string) {
+	r.gradle.runtimeProject = path
+}
+
 // Ecosystem returns "java".
 func (r *JavaResolver) Ecosystem() string {
 	return ecosystemJava

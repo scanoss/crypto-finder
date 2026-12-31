@@ -64,6 +64,40 @@ File resolveSourceJar(Project project, String module, String version) {
     }
 }
 
+// Whether the project builds something that is deployed and run, as opposed to
+// a library another project packages.
+boolean isDeployable(Project project) {
+    if (project.plugins.hasPlugin('org.springframework.boot')) {
+        // A library module of a Spring Boot build disables bootJar.
+        def bootJar = project.tasks.findByName('bootJar')
+        def bootWar = project.tasks.findByName('bootWar')
+        return bootJar?.enabled || bootWar?.enabled
+    }
+    return ['application', 'war', 'ear', 'io.quarkus', 'io.micronaut.application'].any { project.plugins.hasPlugin(it) }
+}
+
+// The projects in the order their version selections take precedence: a
+// deployable before a library, then the one whose runtime classpath packages
+// more of the workspace, then more modules, then by path. Two projects of one
+// build routinely run one module at two versions, and the reachability request
+// takes one, so it has to be the version of the application that ships.
+List<Project> byPrecedence(Collection<Project> projects) {
+    def rank = projects.collectEntries { project ->
+        def classpath = project.configurations.findByName('runtimeClasspath')
+        def ids = classpath?.canBeResolved ? classpath.incoming.resolutionResult.allComponents*.id : []
+        [(project.path): [
+            isDeployable(project) ? 1 : 0,
+            ids.count { it instanceof ProjectComponentIdentifier },
+            ids.count { it instanceof ModuleComponentIdentifier },
+        ]]
+    }
+    return projects.toList().sort { a, b ->
+        def left = rank[a.path]
+        def right = rank[b.path]
+        (right[0] <=> left[0]) ?: (right[1] <=> left[1]) ?: (right[2] <=> left[2]) ?: (a.path <=> b.path)
+    }
+}
+
 void exportModel(gradle) {
     def outputPath = System.getProperty('scanoss.crypto.finder.output')
     if (!outputPath) {
@@ -80,6 +114,16 @@ void exportModel(gradle) {
     root.allprojects.each { projectByPath[it.path] = it }
 
     def javaProjects = root.allprojects.findAll { it.configurations.findByName('compileClasspath') != null }
+    def runtimeProject = System.getProperty('scanoss.crypto.finder.runtimeProject', '')
+    def selectedProjects = javaProjects
+    if (runtimeProject) {
+        def selected = javaProjects.find { it.path == runtimeProject }
+        if (selected == null || !selected.configurations.findByName('runtimeClasspath')?.canBeResolved) {
+            throw new GradleException("No resolvable Java runtimeClasspath for Gradle project " + runtimeProject)
+        }
+        selectedProjects = [selected]
+    }
+    selectedProjects = byPrecedence(selectedProjects)
     def workspaceMembers = []
     if (javaProjects.size() > 1) {
         javaProjects.each { project ->
@@ -92,7 +136,11 @@ void exportModel(gradle) {
 
     Map<String, Map> dependenciesByKey = [:]
     Map<String, List<Map>> graph = [:]
+    // Per classpath: one component's children resolve to other versions in
+    // another project's classpath, so a node is expanded once in each.
     Set<String> expandedNodes = new LinkedHashSet<>()
+    // The version each module is requested at, by project precedence.
+    Map<String, String> selectedVersions = new TreeMap<>()
 
     // The version each module runs at, per project: runtimeClasspath's
     // selection. compileClasspath can select another version of the same
@@ -162,8 +210,15 @@ void exportModel(gradle) {
     // crypto is as reachable at run time. Test classpaths stay out.
     // runtimeClasspath first, so runtimeVersions holds its selections when
     // compileClasspath is walked.
-    def classpathNames = ['runtimeClasspath', 'compileClasspath']
-    javaProjects.each { project ->
+    def recordSelections = { classpath ->
+        classpath.incoming.resolutionResult.allComponents.each { component ->
+            if (component.id instanceof ModuleComponentIdentifier) {
+                selectedVersions.putIfAbsent(component.id.group + ':' + component.id.module, component.id.version)
+            }
+        }
+    }
+    def classpathNames = runtimeProject ? ['runtimeClasspath'] : ['runtimeClasspath', 'compileClasspath']
+    selectedProjects.each { project ->
         def projectRootKey = javaProjects.size() > 1 ? projectNodeName(project, rootModule) : rootModule
         runtimeVersions.clear()
         classpathNames.each { classpathName ->
@@ -172,12 +227,18 @@ void exportModel(gradle) {
                 return
             }
 
+            expandedNodes.clear()
+            if (runtimeProject) {
+                // Refuse to report a partial runtime graph for an explicit selection.
+                classpath.resolvedConfiguration.rethrowFailure()
+            }
             classpath.incoming.resolutionResult.root.dependencies.each { dep ->
                 if (dep instanceof ResolvedDependencyResult) {
                     walkSelected(dep.selected, projectRootKey, project, project)
                 }
             }
             if (classpathName == 'runtimeClasspath') {
+                recordSelections(classpath)
                 classpath.incoming.resolutionResult.allComponents.each { component ->
                     if (component.id instanceof ModuleComponentIdentifier) {
                         runtimeVersions[component.id.group + ':' + component.id.module] = component.id.version
@@ -197,6 +258,14 @@ void exportModel(gradle) {
                     dep.binaryPath = artifact.file.absolutePath
                 }
             }
+        }
+    }
+
+    // Modules no runtime classpath holds: the compile-only ones.
+    selectedProjects.each { project ->
+        def classpath = runtimeProject ? null : project.configurations.findByName('compileClasspath')
+        if (classpath != null) {
+            recordSelections(classpath)
         }
     }
 
@@ -245,6 +314,7 @@ void exportModel(gradle) {
 
     def payload = [
         rootModule: rootModule,
+        runtimeProject: runtimeProject,
         workspaceMembers: workspaceMembers,
         dependencies: dependenciesByKey.values().toList().sort { a, b ->
             def left = a.module + '@' + a.version
@@ -252,6 +322,8 @@ void exportModel(gradle) {
             left <=> right
         },
         versionedGraph: graph,
+        versionsFrom: selectedProjects.isEmpty() ? '' : selectedProjects[0].path,
+        selectedVersions: selectedVersions,
     ]
 
     def outputFile = new File(outputPath)

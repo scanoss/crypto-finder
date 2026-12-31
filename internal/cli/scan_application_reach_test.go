@@ -391,3 +391,47 @@ main();
 		t.Errorf("callers of the dependency in the request = %v with %d functions left out, want [live] and at least one left out", callers, unreachable)
 	}
 }
+
+func TestGradleRuntimeProjectScope(t *testing.T) {
+	flag := scanCmd.Flags().Lookup("gradle-runtime-project")
+	if flag == nil || flag.DefValue != "" {
+		t.Fatal("expected an opt-in Gradle runtime selector")
+	}
+	target := t.TempDir()
+	if err := os.WriteFile(filepath.Join(target, "settings.gradle.kts"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, project := range []string{":", ":server", ":apps:public-service"} {
+		if err := validateGradleScope(target, project, true); err != nil {
+			t.Errorf("%s: %v", project, err)
+		}
+	}
+	for _, project := range []string{"", "server", ":a::b", ":a:", ":a/b", ":a\\b", ":a\nb"} {
+		if validateGradleScope(target, project, true) == nil {
+			t.Errorf("accepted %q", project)
+		}
+	}
+	if validateGradleScope(target, ":a", false) == nil || validateGradleScope(t.TempDir(), ":a", true) == nil {
+		t.Error("accepted a scoped scan without dependencies or a Gradle build")
+	}
+	old := scanGradleRuntimeProject
+	t.Cleanup(func() { scanGradleRuntimeProject = old })
+	scanGradleRuntimeProject = ":a"
+	if _, _, err := planApplicationReachabilities(context.Background(), nil, target, []string{ecosystemGo}, nil, nil); err == nil {
+		t.Error("ignored a Gradle project in a non-Java scan")
+	}
+}
+
+func TestSkippedEcosystemDistinguishesNoInfoFromResolutionFailure(t *testing.T) {
+	for _, tc := range []struct{ code, reason string }{
+		{"NO_INFO", "reachability_unavailable"},
+		{"INVALID_REQUEST", "resolution_failed"},
+		{"", "resolution_failed"},
+	} {
+		err := failure.New(failure.CodeDependencyResolutionFailed, failure.StageDependency, "test", failure.WithDetail("info_code", tc.code))
+		got := failedEcosystem("go", err)
+		if got.Reason != tc.reason || got.ErrorCode != "dependency_resolution_failed" {
+			t.Errorf("info %q: got %+v, want reason %s", tc.code, got, tc.reason)
+		}
+	}
+}

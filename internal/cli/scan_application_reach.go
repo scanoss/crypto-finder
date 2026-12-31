@@ -60,6 +60,8 @@ const (
 	// resolved and the API refused its request with HTTP 413, which splitting
 	// it did not avoid.
 	depSkipRequestTooLarge = "request_too_large"
+	// The API returned no per-dependency rows and local analysis supplied none.
+	depSkipReachabilityUnavailable = "reachability_unavailable"
 )
 
 var scanApplicationReachabilityMaxChains int
@@ -118,6 +120,7 @@ func planApplicationReachability(ctx context.Context, graphs *graphStore, target
 		return nil, dependencySkip{reason: depSkipEcosystemNotSupported, ecosystem: language}, nil
 	}
 	resolver := dependency.NewJavaResolver()
+	resolver.SetGradleRuntimeProject(scanGradleRuntimeProject)
 	if !resolver.CanResolve(target) && len(dependency.ResolutionRoots(target, ecosystemJava, skipPatterns).Roots) == 0 {
 		for _, ecosystem := range scanutil.DetectEcosystems(target) {
 			if ecosystem != ecosystemJava {
@@ -280,6 +283,10 @@ func cardsLanguageOf(ecosystem string) (string, error) {
 // resolves nothing: the first ecosystem's skip, unless that skip names
 // another ecosystem the scan resolves itself.
 func planApplicationReachabilities(ctx context.Context, graphs *graphStore, target string, ecosystems []string, ensureJavaRuntime func() (javaruntime.Config, error), skipPatterns []string) ([]*applicationReachabilityPlan, dependencySkip, error) {
+	if scanGradleRuntimeProject != "" && !slices.Contains(ecosystems, ecosystemJava) {
+		return nil, dependencySkip{}, failure.New(failure.CodeInvalidArguments, failure.StageInput,
+			"--gradle-runtime-project requires Java in the scanned languages")
+	}
 	var plans []*applicationReachabilityPlan
 	var skips []dependencySkip
 	for _, ecosystem := range ecosystems {
@@ -315,9 +322,8 @@ func planApplicationReachabilities(ctx context.Context, graphs *graphStore, targ
 // resolves every ecosystem with a manifest (#902).
 //
 // An ecosystem whose dependency scan fails leaves the report as it was and
-// is listed in the phase's ecosystems_skipped with reason resolution_failed,
-// or request_too_large when the API refused its request with HTTP 413:
-// the other ecosystems keep their findings, and the first that succeeds is
+// is listed in ecosystems_skipped with the reason from failedEcosystem.
+// The other ecosystems keep their findings, and the first that succeeds is
 // the primary result. When no ecosystem that sent a request succeeded, the
 // phase fails with the first ecosystem's error; a canceled or expired scan
 // context fails it at once.
@@ -420,6 +426,9 @@ func failedEcosystem(ecosystem string, err error) ecosystemSkip {
 	}
 	if structured, ok := failure.As(err); ok {
 		entry.ErrorCode = string(structured.Code)
+		if structured.Details["info_code"] == string(pr.InfoNoInfo) {
+			entry.Reason = depSkipReachabilityUnavailable
+		}
 	}
 	return entry
 }
@@ -547,7 +556,6 @@ func applicationReachability(
 		var local offlineAnswerer
 		if !scanNoOfflineFallback {
 			local = func(ctx context.Context, purls []string) (*api.ApplicationReachability, error) {
-				defer limitOfflineMemory()()
 				return offlineReachability(ctx, plan, request, rulesManager, javaRuntime, purls)
 			}
 		}
@@ -687,4 +695,19 @@ func offlineReachabilityFailure(err error) error {
 	default:
 		return failure.WrapUnknown(err, failure.CodeDependencyResolutionFailed, failure.StageDependency, "offline application reachability failed")
 	}
+}
+
+func validateGradleScope(target, project string, dependencies bool) error {
+	if !dependencies {
+		return errors.New("--gradle-runtime-project requires --scan-dependencies")
+	}
+	if project == "" || project[0] != ':' || strings.ContainsAny(project, "/\\\r\n") ||
+		strings.Contains(project, "::") || (project != ":" && strings.HasSuffix(project, ":")) {
+		return errors.New("--gradle-runtime-project requires an absolute Gradle project path such as :server")
+	}
+	tool, err := dependency.DetectJavaBuildTool(target)
+	if err != nil || tool != "gradle" {
+		return errors.New("--gradle-runtime-project requires a Gradle build at the scan root")
+	}
+	return nil
 }
