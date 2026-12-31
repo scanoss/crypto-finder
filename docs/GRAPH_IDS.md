@@ -35,11 +35,11 @@ enforces both directions.
 | Graph algorithm, Python | `GraphAlgoVersionPython` | `graph-algo-py-51` | Python graphs |
 | Graph algorithm, Rust | `GraphAlgoVersionRust` | `graph-algo-rs-17` | Rust graphs |
 | Graph algorithm, Node | `GraphAlgoVersionNode` | `graph-algo-node-23` | JavaScript and TypeScript graphs |
-| Graph algorithm, Go | `GraphAlgoVersionGo` | `graph-algo-go-23` | Go graphs |
+| Graph algorithm, Go | `GraphAlgoVersionGo` | `graph-algo-go-24` | Go graphs |
 | Graph algorithm, Ruby | `GraphAlgoVersionRuby` | `graph-algo-rb-11` | Ruby graphs |
 | Graph algorithm, C# | `GraphAlgoVersionCSharp` | `graph-algo-cs-5` | C# graphs |
 | Graph-fragment schema | `SchemaVersion` | `graph-fragment-1.43` | The fragment wire format |
-| Callgraph schema | `CallgraphSchemaVersion` / `CallgraphInternedSchemaVersion` | `6.14` / `6.18` | The `--export-callgraph` contract (inlined / interned frames) |
+| Callgraph schema | `CallgraphSchemaVersion` / `CallgraphInternedSchemaVersion` | `6.14` / `6.19` | The `--export-callgraph` contract (inlined / interned frames) |
 | Interim report format | `schema.InterimFormatVersion` (reach `cryptoreach/schema`) | `1.12` | The findings report |
 
 `graphfrag.GraphAlgoVersionFor(ecosystem)` returns the graph algorithm id of

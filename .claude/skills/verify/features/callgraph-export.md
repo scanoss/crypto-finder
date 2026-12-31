@@ -4,7 +4,7 @@
 
 ## Sub-features
 
-- `cg-schema-6.18` is the default: interned frames, with `call_chain_indexes` into `functions[]` and frames without inline identity.
+- `cg-schema-6.19` is the default: interned frames, with `call_chain_indexes` into `functions[]` and frames without inline identity.
 - `cg-schema-6.14` comes with `--export-callgraph-interned-frames=false`: frames inline their `function_name`.
 - `cg-coverage` gives every `finding_id` in the report a `finding_graphs[]` entry, and every reachable entry a chain with in-range indexes.
 - `cg-chain-route` makes the transitive chain start at `example.com/transapp.main` and end in `example.com/translibb`.

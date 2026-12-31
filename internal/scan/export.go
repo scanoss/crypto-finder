@@ -151,6 +151,9 @@ type exportBuildContext struct {
 	dependencyVersions map[string]string
 	// excerptSource reads the chain-frame excerpts. Built on first use.
 	excerptSource *sourceExcerpts
+	// goGuards are the conditions of each project function of a Go graph.
+	// Built on first use.
+	goGuards map[string][]graphfrag.GraphFragmentGoGuard
 }
 
 type callGraphExportV2 struct {
@@ -401,6 +404,8 @@ type callGraphChainNode struct {
 	EntryRule          string                   `json:"entry_rule,omitempty"`
 	Excerpt            *graphfrag.ExportExcerpt `json:"excerpt,omitempty"`
 	ExcerptUnavailable string                   `json:"excerpt_unavailable,omitempty"`
+	// Conditions: see graphfrag.ExportChainNode.Conditions.
+	Conditions []graphfrag.ExportCondition `json:"conditions,omitzero"`
 	// sourcePath is the file the frame's function is declared in, as the
 	// graph holds it, for reading the excerpt.
 	sourcePath string
@@ -1678,6 +1683,7 @@ func buildFindingGraph(ctx *exportBuildContext, finding entities.Finding, asset 
 	var chainsFilteredAway, chainsNarrowed bool
 	fg.CallChains, chainsFilteredAway, chainsNarrowed = narrowChainsByCondition(ctx, containingFn, cryptoCall, asset, fg.CallChains)
 	attachChainExcerpts(ctx, fg.CallChains)
+	attachChainConditions(ctx, fg.CallChains, asset)
 	refuted := traced && chainsFilteredAway
 	traced, truncated, depthLimited, guessed := findingTraceFlags(ctx, containingFn, fg.CallChains, traced, refuted, chainsNarrowed)
 	applyLiveReachabilityState(&fg, containingFn, ctx, traced, truncated, depthLimited, guessed)
