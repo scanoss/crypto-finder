@@ -920,9 +920,7 @@ func runScan(cmd *cobra.Command, args []string) (runErr error) {
 	target := args[0]
 	graphs := newGraphStore(target, scanTypeJARs)
 	graphs.typePackages = scanTypePackages
-	if scanOffline && scanDependencies {
-		defer limitOfflineMemory()()
-	}
+	defer limitDependencyScanMemory()()
 
 	// Validate flags
 	normalizedLanguages, err := scanutil.ValidateFlags(target, scanutil.ValidationOptions{

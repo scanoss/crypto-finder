@@ -68,18 +68,19 @@ func init() {
 	scanCmd.Flags().StringVar(&scanOfflinePythonPackages, "offline-python-packages", "",
 		"With --offline or the online offline fallback, on a Python target: installed Python packages to mine the dependencies from (OS path-list separated: virtual environments, site-packages directories, unpacked wheels), after the project's .venv, venv and VIRTUAL_ENV. Nothing is installed, downloaded or run")
 	scanCmd.Flags().IntVar(&scanOfflineMemoryMB, "offline-memory-mb", defaultOfflineMemoryMB,
-		"With --offline or the online offline fallback: memory budget in MiB. The scan's soft memory limit (unless GOMEMLIMIT is set); half of it bounds the dependencies mined at once, estimated from their sources")
+		"With --scan-dependencies in hybrid or offline mode, apply a soft memory limit in MiB from the start of the scan unless GOMEMLIMIT is set. Half the budget bounds concurrent local analysis by estimated source size")
 }
 
 // defaultOfflineMemoryMB is the default --offline-memory-mb: the closure of an
 // internal Java test project (131 dependencies) stitches in about 9 GB.
 const defaultOfflineMemoryMB = 10240
 
-// limitOfflineMemory makes the offline budget the process's soft memory limit
-// when GOMEMLIMIT does not set one, so the garbage collector keeps the heap
-// near what the scan holds instead of letting it grow to twice that while
-// dependencies are mined. It returns the function that restores the limit.
-func limitOfflineMemory() func() {
+// A hybrid scan builds the project graph before it can ask the API what
+// to mine. Apply the same soft budget for that phase and the fallback.
+func limitDependencyScanMemory() func() {
+	if !scanDependencies || (!scanOffline && scanNoOfflineFallback) {
+		return func() {}
+	}
 	if _, set := os.LookupEnv("GOMEMLIMIT"); set || scanOfflineMemoryMB <= 0 {
 		return func() {}
 	}

@@ -551,7 +551,6 @@ func applicationReachability(
 		var local offlineAnswerer
 		if !scanNoOfflineFallback {
 			local = func(ctx context.Context, purls []string) (*api.ApplicationReachability, error) {
-				defer limitOfflineMemory()()
 				return offlineReachability(ctx, plan, request, rulesManager, javaRuntime, purls)
 			}
 		}

@@ -1,0 +1,1 @@
+- Hybrid `--scan-dependencies` scans apply `--offline-memory-mb` during project analysis as well as local fallback. This reduces memory spikes before the first API request. An explicit `GOMEMLIMIT` still takes precedence.

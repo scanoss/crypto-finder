@@ -343,7 +343,7 @@ func TestOnlineReachabilityEnvelopeWithoutRows(t *testing.T) {
 	}
 	clientFor := func(t *testing.T, code string, status int) *api.Client {
 		t.Helper()
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(status)
 			if err := json.NewEncoder(w).Encode(api.ApplicationReachability{SchemaVersion: "1", InfoCode: code, InfoMessage: "no graph data"}); err != nil {
 				t.Errorf("write response: %v", err)
@@ -354,7 +354,7 @@ func TestOnlineReachabilityEnvelopeWithoutRows(t *testing.T) {
 	}
 	t.Run("restore pinned rows and retain service outcome", func(t *testing.T) {
 		reqs := 0
-		got, report, err := onlineReachability(context.Background(), clientFor(t, "NO_INFO", 200), request, func(ctx context.Context, purls []string) (*api.ApplicationReachability, error) {
+		got, report, err := onlineReachability(context.Background(), clientFor(t, "NO_INFO", 200), request, func(_ context.Context, purls []string) (*api.ApplicationReachability, error) {
 			reqs++
 			if !slices.Equal(purls, []string{fallbackPurlB, fallbackPurlC}) {
 				t.Fatalf("incorrect local selection: %q", purls)
