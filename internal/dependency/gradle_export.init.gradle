@@ -80,6 +80,15 @@ void exportModel(gradle) {
     root.allprojects.each { projectByPath[it.path] = it }
 
     def javaProjects = root.allprojects.findAll { it.configurations.findByName('compileClasspath') != null }
+    def runtimeProject = System.getProperty('scanoss.crypto.finder.runtimeProject', '')
+    def selectedProjects = javaProjects
+    if (runtimeProject) {
+        def selected = javaProjects.find { it.path == runtimeProject }
+        if (selected == null || !selected.configurations.findByName('runtimeClasspath')?.canBeResolved) {
+            throw new GradleException("No resolvable Java runtimeClasspath for Gradle project " + runtimeProject)
+        }
+        selectedProjects = [selected]
+    }
     def workspaceMembers = []
     if (javaProjects.size() > 1) {
         javaProjects.each { project ->
@@ -162,8 +171,8 @@ void exportModel(gradle) {
     // crypto is as reachable at run time. Test classpaths stay out.
     // runtimeClasspath first, so runtimeVersions holds its selections when
     // compileClasspath is walked.
-    def classpathNames = ['runtimeClasspath', 'compileClasspath']
-    javaProjects.each { project ->
+    def classpathNames = runtimeProject ? ['runtimeClasspath'] : ['runtimeClasspath', 'compileClasspath']
+    selectedProjects.each { project ->
         def projectRootKey = javaProjects.size() > 1 ? projectNodeName(project, rootModule) : rootModule
         runtimeVersions.clear()
         classpathNames.each { classpathName ->
@@ -172,6 +181,10 @@ void exportModel(gradle) {
                 return
             }
 
+            if (runtimeProject) {
+                // Refuse to report a partial runtime graph for an explicit selection.
+                classpath.resolvedConfiguration.rethrowFailure()
+            }
             classpath.incoming.resolutionResult.root.dependencies.each { dep ->
                 if (dep instanceof ResolvedDependencyResult) {
                     walkSelected(dep.selected, projectRootKey, project, project)
@@ -245,6 +258,7 @@ void exportModel(gradle) {
 
     def payload = [
         rootModule: rootModule,
+        runtimeProject: runtimeProject,
         workspaceMembers: workspaceMembers,
         dependencies: dependenciesByKey.values().toList().sort { a, b ->
             def left = a.module + '@' + a.version

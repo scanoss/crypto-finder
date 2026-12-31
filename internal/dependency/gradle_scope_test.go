@@ -201,3 +201,79 @@ dependencies {
 		t.Fatalf("org.example:bomlib Dir is empty; expected extracted sources")
 	}
 }
+
+func TestGradleRuntimeProjectRequiresMatchingExport(t *testing.T) {
+	project := t.TempDir()
+	if err := os.WriteFile(filepath.Join(project, "build.gradle"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeExecutable(t, project, "gradlew", `#!/bin/sh
+set -eu
+for arg in "$@"; do
+  case "$arg" in
+    -Dscanoss.crypto.finder.output=*) out="${arg#*=}" ;;
+    -Dscanoss.crypto.finder.runtimeProject=*) picked="${arg#*=}" ;;
+  esac
+done
+[ "$picked" = ":apps:server" ] || exit 3
+printf '{"runtimeProject":"%s","dependencies":[]}' "$REPLY_PROJECT" > "$out"
+`)
+	r := NewJavaResolver()
+	r.SetGradleRuntimeProject(":apps:server")
+	t.Setenv("REPLY_PROJECT", "")
+	if _, err := r.Resolve(context.Background(), project); err == nil {
+		t.Fatal("silently accepted an unscoped export")
+	}
+	t.Setenv("REPLY_PROJECT", ":apps:server")
+	got, err := r.Resolve(context.Background(), project)
+	if err != nil || got.GradleRuntimeProject != ":apps:server" {
+		t.Fatalf("scoped resolution: %v, %v", got, err)
+	}
+}
+
+func TestGradleRuntimeProjectResolvesOnlySelectedClasspath(t *testing.T) {
+	if _, err := exec.LookPath("gradle"); err != nil || testing.Short() {
+		t.Skip("needs real Gradle")
+	}
+	repo := t.TempDir()
+	publishFixtureArtifact(t, repo, "shared", "1.0", nil)
+	publishFixtureArtifact(t, repo, "shared", "2.0", nil)
+	publishFixtureArtifact(t, repo, "driver", "1.0", []string{"shared:2.0"})
+	publishFixtureArtifact(t, repo, "provided", "1.0", nil)
+	project := t.TempDir()
+	for name, content := range map[string]string{
+		"settings.gradle":   "rootProject.name='fixture'\ninclude 'tool', 'app'\nproject(':app').name='server'\n",
+		"build.gradle":      fmt.Sprintf("subprojects { apply plugin: 'java'; repositories { maven { url = uri(%q) } } }", repo),
+		"app/build.gradle":  "dependencies { runtimeOnly 'org.example:driver:1.0'; compileOnly 'org.example:provided:1.0' }",
+		"tool/build.gradle": "dependencies { implementation 'org.example:shared:1.0' }",
+	} {
+		path := filepath.Join(project, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := NewJavaResolver()
+	r.SetGradleRuntimeProject(":server")
+	result, err := r.Resolve(context.Background(), project)
+	if err != nil {
+		var fe *failure.Error
+		if errors.As(err, &fe) {
+			t.Log(fe.Details["output"])
+		}
+		t.Fatal(err)
+	}
+	if len(result.Dependencies) != 2 || result.Dependencies[0].Module != "org.example:driver" ||
+		result.Dependencies[1].Module != "org.example:shared" || result.Dependencies[1].Version != "2.0" {
+		t.Fatalf("dependencies = %+v", result.Dependencies)
+	}
+	if !containsDependencyRef(result.VersionedGraph["org.example:driver@1.0"], Ref{Module: "org.example:shared", Version: "2.0"}) {
+		t.Error("lost the transitive runtime edge")
+	}
+	r.SetGradleRuntimeProject(":missing")
+	if _, err := r.Resolve(context.Background(), project); err == nil {
+		t.Error("unknown project fell back to the full workspace")
+	}
+}

@@ -1,0 +1,1 @@
+- Use `scan --scan-dependencies --gradle-runtime-project :server` to inventory the selected Gradle project's runtime dependencies and transitives without mixing in versions from sibling classpaths.

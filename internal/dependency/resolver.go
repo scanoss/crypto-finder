@@ -102,6 +102,9 @@ func (m WorkspaceMember) SourceNamespace() string {
 
 // ResolveResult holds the complete dependency resolution output.
 type ResolveResult struct {
+	// GradleRuntimeProject names the selected classpath. A workspace lock
+	// cannot supply dependency paths for that individual runtime.
+	GradleRuntimeProject string
 	// RootModule is the root module path (e.g., "github.com/myorg/myproject")
 	RootModule string
 	// WorkspaceMembers lists all local workspace members (for monorepo/workspace projects).
