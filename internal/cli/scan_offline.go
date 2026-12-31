@@ -149,12 +149,13 @@ func offlineReachability(ctx context.Context, plan *applicationReachabilityPlan,
 	}
 	timeout := utils.Lenient(scanutil.ParseDuration(scanTimeout))
 	miner := &inProcessMiner{
-		rules:       rules.NewManager(shared),
-		ruleDirs:    scanRuleDirs,
-		javaRuntime: javaRuntime,
-		timeout:     timeout,
-		catalogs:    cards.NewCatalogs(),
-		language:    plan.closure.Ecosystem,
+		rules:         rules.NewManager(shared),
+		ruleDirs:      scanRuleDirs,
+		javaRuntime:   javaRuntime,
+		timeout:       timeout,
+		catalogs:      cards.NewCatalogs(),
+		javaTypeIndex: callgraph.NewSharedJavaTypeIndex(),
+		language:      plan.closure.Ecosystem,
 	}
 
 	var deps []offline.Dependency
@@ -179,11 +180,6 @@ func offlineReachability(ctx context.Context, plan *applicationReachabilityPlan,
 	default:
 		deps = offlineDependencies(plan, mineKeys)
 	}
-	// Every dependency mined here indexes the Java platform once. The
-	// project's graph, built before, does not share it: a scan that mines
-	// nothing would pay for products it never reuses.
-	javaTypeIndex = callgraph.NewSharedJavaTypeIndex()
-	defer func() { javaTypeIndex = nil }()
 	span := perf.Start("dependencies.offline_prepare")
 	loaded, stats, err := offline.Prepare(ctx, deps, offline.Options{
 		Cache:        cache,
@@ -600,16 +596,23 @@ func (l *lockedRules) Info() entities.RulesInfo {
 // scan's ruleset: `scan --languages java --output F --export-graph-fragment G
 // --type-jars J DIR`, in process.
 type inProcessMiner struct {
-	rules       *rules.Manager
-	ruleDirs    []string
-	javaRuntime javaruntime.Config
-	timeout     time.Duration
+	// Shared only by the workers of this scan. A canceled scan may still
+	// have a miner finishing a graph when the next scan starts.
+	javaTypeIndex *callgraph.SharedJavaTypeIndex
+	rules         *rules.Manager
+	ruleDirs      []string
+	javaRuntime   javaruntime.Config
+	timeout       time.Duration
 	// catalogs loads the ruleset's cards once for every dependency.
 	catalogs *cards.Catalogs
 	// language is the closure's ecosystem, the language
 	// every dependency is mined in.
 	language string
 }
+
+// ReleaseMiningCache drops the platform and JAR indexes before decoding
+// cached graphs. A cache miss during recovery can mine with a nil index.
+func (m *inProcessMiner) ReleaseMiningCache() { m.javaTypeIndex = nil }
 
 // cardsLanguage is the cards scanner's language option: the cards language
 // of the ecosystem the miner mines (mineLanguage).
@@ -654,6 +657,7 @@ func (m *inProcessMiner) Mine(ctx context.Context, dir string, typeJARs []string
 	defer cancel()
 	languages := m.mineLanguageHints()
 	graphs := newGraphStore(dir, strings.Join(typeJARs, string(os.PathListSeparator)))
+	graphs.javaTypeIndex = m.javaTypeIndex
 	_, skipPatterns, skipMatcher, err := mineSetup(dir)
 	if err != nil {
 		return nil, nil, err

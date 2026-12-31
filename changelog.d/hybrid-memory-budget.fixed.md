@@ -1,1 +1,2 @@
 - Hybrid `--scan-dependencies` scans apply `--offline-memory-mb` during project analysis as well as local fallback. This reduces memory spikes before the first API request. An explicit `GOMEMLIMIT` still takes precedence.
+- Dependency scans load larger cached graphs first and release the Java type index used for local dependency analysis before loading the graphs. This reduces overlap between temporary buffers and retained graphs on multi-dependency scans with `--offline` or the online fallback.

@@ -590,3 +590,66 @@ func TestStagedWorkUsesWorkers(t *testing.T) {
 		})
 	}
 }
+
+// The hook runs after both miners finish and before a staged graph is read.
+// Simulate eviction at that boundary. Recovery must still be able to mine.
+type evictingMiner struct {
+	fakeMiner
+	cache      *Cache
+	key        string
+	releasedAt int
+	err        error
+}
+
+func (m *evictingMiner) ReleaseMiningCache() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.releasedAt = len(m.mined)
+	m.err = os.Remove(m.cache.graphPath(m.key))
+}
+
+func TestReleaseMiningCacheBeforeStagedLoad(t *testing.T) {
+	deps := []Dependency{testDependency(t, "a", nil, nil), testDependency(t, "b", nil, nil)}
+	miner := &evictingMiner{}
+	opts := testOptions(t, t.TempDir(), "one", miner)
+	miner.cache = opts.Cache
+	p := preparer{opts: opts}
+	key, err := p.graphKey(deps[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	miner.key = key
+	loaded, stats, err := Prepare(t.Context(), deps, opts)
+	if err != nil || miner.err != nil || miner.releasedAt != 2 || len(miner.mined) != 3 || stats.Mined != 2 {
+		t.Fatalf("release after %d mines, %d total, %v, stats %+v, prepare %v", miner.releasedAt, len(miner.mined), miner.err, stats, err)
+	}
+	for _, dep := range deps {
+		if loaded[dep.Key].Fragment == nil {
+			t.Fatalf("missing graph after eviction for %v", dep.Key)
+		}
+	}
+}
+
+func TestLoadLargestFirst(t *testing.T) {
+	opts := testOptions(t, t.TempDir(), "one", &fakeMiner{})
+	for _, key := range []string{"small", "large", "tie"} {
+		path := opts.Cache.graphPath(key)
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		payload := "x"
+		if key == "large" {
+			payload = "longer"
+		}
+		if err := os.WriteFile(path, []byte(payload), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	staged := []stagedGraph{{key: "evicted"}, {key: "small"}, {key: "large"}, {key: "tie"}}
+	loadLargestFirst(opts.Cache, staged)
+	for i, want := range []string{"large", "small", "tie", "evicted"} {
+		if staged[i].key != want {
+			t.Fatalf("entry %d = %s, want %s", i, staged[i].key, want)
+		}
+	}
+}
