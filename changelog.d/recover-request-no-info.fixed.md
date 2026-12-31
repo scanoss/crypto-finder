@@ -1,0 +1,1 @@
+- With `--scan-dependencies`, a request-level `NO_INFO` with no package results now triggers local analysis of the pinned dependencies. `--no-offline-fallback` disables it. If no package can be recovered, `--progress` identifies the skipped ecosystem as `reachability_unavailable` when another ecosystem succeeds.

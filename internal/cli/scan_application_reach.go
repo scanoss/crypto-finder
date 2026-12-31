@@ -60,6 +60,8 @@ const (
 	// resolved and the API refused its request with HTTP 413, which splitting
 	// it did not avoid.
 	depSkipRequestTooLarge = "request_too_large"
+	// The API returned no per-dependency rows and local analysis supplied none.
+	depSkipReachabilityUnavailable = "reachability_unavailable"
 )
 
 var scanApplicationReachabilityMaxChains int
@@ -315,9 +317,8 @@ func planApplicationReachabilities(ctx context.Context, graphs *graphStore, targ
 // resolves every ecosystem with a manifest (#902).
 //
 // An ecosystem whose dependency scan fails leaves the report as it was and
-// is listed in the phase's ecosystems_skipped with reason resolution_failed,
-// or request_too_large when the API refused its request with HTTP 413:
-// the other ecosystems keep their findings, and the first that succeeds is
+// is listed in ecosystems_skipped with the reason from failedEcosystem.
+// The other ecosystems keep their findings, and the first that succeeds is
 // the primary result. When no ecosystem that sent a request succeeded, the
 // phase fails with the first ecosystem's error; a canceled or expired scan
 // context fails it at once.
@@ -420,6 +421,9 @@ func failedEcosystem(ecosystem string, err error) ecosystemSkip {
 	}
 	if structured, ok := failure.As(err); ok {
 		entry.ErrorCode = string(structured.Code)
+		if structured.Details["info_code"] == string(pr.InfoNoInfo) {
+			entry.Reason = depSkipReachabilityUnavailable
+		}
 	}
 	return entry
 }
