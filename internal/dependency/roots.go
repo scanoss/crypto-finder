@@ -294,6 +294,7 @@ func MergeRootResolutions(resolutions []RootResolution) *ResolveResult {
 		out.Dependencies = append(out.Dependencies, r.Result.Dependencies...)
 		mergeGraph(out.Graph, r.Result.Graph)
 		mergePython(out, r)
+		out.SelectedVersions = mergeSelectedVersions(out.SelectedVersions, r.Result.SelectedVersions)
 		mergeVersionedGraph(out.VersionedGraph, r.Result.VersionedGraph)
 		if len(r.Result.OmittedEdges) > 0 {
 			if out.OmittedEdges == nil {

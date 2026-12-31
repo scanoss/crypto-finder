@@ -44,6 +44,9 @@ type gradleResolveOutput struct {
 	WorkspaceMembers []gradleWorkspaceMember  `json:"workspaceMembers"`
 	Dependencies     []gradleDependencyRecord `json:"dependencies"`
 	VersionedGraph   map[string][]Ref         `json:"versionedGraph"`
+	// VersionsFrom is the project whose version selections come first.
+	VersionsFrom     string            `json:"versionsFrom"`
+	SelectedVersions map[string]string `json:"selectedVersions"`
 }
 
 // GradleResolver resolves Java/Gradle dependencies using the Gradle wrapper or Gradle CLI.
@@ -92,6 +95,7 @@ func (r *GradleResolver) Resolve(ctx context.Context, targetDir string) (*Resolv
 		Dependencies:         make([]Dependency, 0, len(output.Dependencies)),
 		Graph:                legacyGraphFromVersioned(output.VersionedGraph),
 		VersionedGraph:       output.VersionedGraph,
+		SelectedVersions:     output.SelectedVersions,
 	}
 
 	if len(output.WorkspaceMembers) > 1 {
@@ -137,6 +141,7 @@ func (r *GradleResolver) Resolve(ctx context.Context, targetDir string) (*Resolv
 		Int("total", len(result.Dependencies)).
 		Int("withSources", withSources).
 		Str("root", result.RootModule).
+		Str("versions_from", output.VersionsFrom).
 		Msg("Resolved Gradle dependencies")
 
 	return result, nil

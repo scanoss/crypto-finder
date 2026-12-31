@@ -60,6 +60,12 @@ func ResolveApplicationClosure(ctx context.Context, resolver dependency.Resolver
 	}
 	ecosystem := resolver.Ecosystem()
 	resolved.Dependencies = canonicalDependencies(resolved.Dependencies)
+	if ecosystem == languageJava {
+		dependency.KeepOneJavaVersion(resolved)
+		if n := len(resolved.OtherVersions); n > 0 {
+			log.Info().Int("other_versions", n).Msg("The build holds some packages at several versions; the one its main application runs is requested")
+		}
+	}
 	// The server holds every dependency's graph, so no route is "without
 	// source" from where the verdict is decided.
 	parsed := make(map[string]bool, 2*len(resolved.Dependencies))
