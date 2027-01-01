@@ -104,9 +104,45 @@ The interim report is the primary findings artifact. It contains finding metadat
 | `parameter_conditions` | Structured argument predicates parsed from the rule's `parameterCondition` metadata — which argument value/type selects this asset variant (v1.4+, omitted when the rule carries no predicate) |
 | `conditioned_value` | The resolved condition, such as `param[0]==HmacSHA256`, a per-value asset was specialized for. It is part of the asset's `finding_id` and `occurrence_key`, so a report read back by another scan, such as published dependency findings, keeps one identity per value (v1.7+, omitted on every other asset) |
 | `terminal_start_col`, `terminal_end_col` | Columns of the call that encloses an asset matched on an argument span, such as `new KeyParameter(key)` inside `cipher.init(...)`. They locate the crypto call for the callgraph export and the `occurrence_key`, so a report read back by another scan finds the same call (v1.7+, omitted on every other asset) |
-| `pqc` | Post-quantum classification of an asset that names an algorithm (v1.8+, omitted on every other asset): `status` (`vulnerable`, `safe`, `hybrid`, `not_applicable` or `unassessed`; new values may appear), `family` (omitted when `unassessed`), `deadline` (the earliest year any cited source sets: the worst case to plan against), `deadlines` (one entry per source: `source`, `deprecated_after`, `disallowed_after`, `migrate_by`, `citation`) and `dataset_version`. A CBOM carries the same classification as flat `scanoss:pqc*` properties |
+| `pqc` | Post-quantum classification of an asset that names an algorithm (v1.8+, omitted on every other asset): `status` (`vulnerable`, `safe`, `hybrid`, `not_applicable` or `unassessed`; new values may appear), `family` (omitted when `unassessed`), `deadline` (the earliest year any cited source sets), `deadlines` (one entry per source, the soonest first: `source`, `deprecated_after`, `disallowed_after`, `migrate_by`, `citation`), `nist` (see [NIST dates](#nist-dates)) and `dataset_version`. A CBOM carries the same classification as flat `scanoss:pqc*` properties |
 | `classical` | Classical security of an asset that names an algorithm, from the same dataset (v1.11+, omitted on every other asset), independent of `pqc`: MD5 is `not_applicable` to PQC and `broken` here. `status` (`broken`: a published practical attack on the property it is used for; `deprecated`: a cited authority disallows it or restricts it to legacy use, such as SHA-1 in HMAC, an ECB mode or a 1024-bit RSA key; `acceptable`; `unassessed`: the dataset does not know the algorithm or needs a fact the finding lacks; new values may appear), `family` (the most severe algorithm the asset names, so the MD5 in `MD5withRSA` is never hidden by the RSA), `decided_by` (what decided the status: the family, or what is no family, such as a protocol version `TLS 1.0` or a suite property `null-cipher`, `export`, `anonymous` or `static-rsa`), `reason`, `citations` (`document`, `section`, `url`; never empty on `broken` or `deprecated`), `missing` (`key_bits`, `curve` or `identity`: the facts the asset did not carry; a key size is read from `metadata.keyLength` or `metadata.materialSize` and never guessed) and `dataset_version`. A CBOM carries it as `scanoss:classicalStatus`, `scanoss:classicalFamily`, `scanoss:classicalDecidedBy`, `scanoss:classicalReason`, one `scanoss:classicalCitation` per source (`document, section <url>`), `scanoss:classicalMissing` (comma-separated) and `scanoss:classicalDatasetVersion`; like the PQC properties, a CBOM converted from an older report is assessed again |
 | `file_path` | For dependency findings, path relative to the dependency root; use `dependency_info` for artifact identity |
+
+### NIST Dates
+
+A vulnerable asset carries NIST's dates of December 30, 2026 for its own curve or
+key size, in the `deadlines` entry whose `source` is `NIST Transition Timelines`.
+Each year is the last one before the change: `disallowed_after: 2027` means
+disallowed from January 1, 2028. `pqc.nist` says how to read the entry. It is
+optional, and was added without a format version change.
+
+| Field | Meaning |
+|-------|---------|
+| `nist.status` | `approved` until the first year of the entry passes. `deprecated`: already, so the entry has no `deprecated_after`. `disallowed`: already, so the entry has no year. `undated`: NIST gives the algorithm or curve no date, such as X25519, so there is no entry. New values may appear |
+| `nist.basis` | `exact`: the asset's own curve or key size decides the dates. `inferred`: the asset does not state the facts in `missing`, and the dates are the earliest that could apply. Omitted when `undated` |
+| `nist.missing` | When `inferred`: `curve`, `key_bits`, `dh_group`, `operation` or `identity` |
+| `nist.url` | NIST's page. The citation is in the entry. Omitted when `undated` |
+
+Read `nist.status` before `deadline`: for an algorithm NIST disallows already,
+`deadline` is the CNSA 2.0 year. A vulnerable asset without `nist` comes from an
+older report, and its `NIST IR 8547` dates (2030 and 2035) are superseded.
+`convert` and `cbom` date such a report again.
+
+| Asset | `deadline` | NIST entry | `nist` |
+|-------|------------|------------|--------|
+| ECDSA P-256 | 2027 | `disallowed_after: 2027` | `deprecated`, `exact` |
+| ECDSA P-384 | 2028 | `deprecated_after: 2028`, `disallowed_after: 2032` | `approved`, `exact` |
+| ECDSA, curve unknown | 2027 | `disallowed_after: 2027` | `deprecated`, `inferred`, `missing: ["curve"]` |
+| RSA, 2048 bits | 2028 | `deprecated_after: 2028`, `disallowed_after: 2032` | `approved`, `exact` |
+| `TLS_RSA_WITH_AES_128_GCM_SHA256` | 2030 (CNSA 2.0) | no year | `disallowed`, `exact` |
+| X25519 | 2030 (CNSA 2.0) | none | `undated` |
+
+A CBOM writes them as `scanoss:pqcNISTDeprecatedAfter`,
+`scanoss:pqcNISTDisallowedAfter`, `scanoss:pqcNISTCitation`,
+`scanoss:pqcNISTStatus`, `scanoss:pqcNISTBasis`, `scanoss:pqcNISTMissing`
+(comma-separated) and `scanoss:pqcNISTURL`, each only when it has a value. A
+component that groups findings with different curves or key sizes carries the
+classification with the soonest NIST dates among them.
 
 ### Related Material Followed From Random Draws
 

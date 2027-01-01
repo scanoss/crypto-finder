@@ -781,7 +781,8 @@ func TestConverter_ConvertPQCProperties(t *testing.T) {
 		properties := propertyValues(&component)
 		if component.CryptoProperties.AssetType == cdx.CryptoAssetTypeAlgorithm {
 			if properties["scanoss:pqcStatus"] != "vulnerable" || properties["scanoss:pqcFamily"] != "RSA" ||
-				properties["scanoss:pqcNISTDisallowedAfter"] != "2035" || properties["scanoss:pqcDeadline"] != "2030" || properties["scanoss:pqcDatasetVersion"] == "" {
+				properties["scanoss:pqcNISTDisallowedAfter"] != "2032" || properties["scanoss:pqcNISTBasis"] != "inferred" ||
+				properties["scanoss:pqcNISTMissing"] != "key_bits" || properties["scanoss:pqcDeadline"] != "2028" || properties["scanoss:pqcDatasetVersion"] == "" {
 				t.Errorf("RSA-OAEP properties = %v", properties)
 			}
 			continue
@@ -810,6 +811,51 @@ func TestConverter_ConvertKeepsReportPQC(t *testing.T) {
 		}
 		if properties := propertyValues(&component); properties["scanoss:pqcDatasetVersion"] != "9.9.9" {
 			t.Errorf("properties = %v, want the report's classification", properties)
+		}
+	}
+}
+
+// Findings of one name share a component, which shows the soonest NIST dates
+// among them, whatever their order. An older report is dated again.
+func TestConverter_ComponentShowsTheSoonestNISTDates(t *testing.T) {
+	asset := func(curve string) entities.CryptographicAsset {
+		a := loadFixture(t, "all_asset_types.json").Findings[0].CryptographicAssets[0]
+		a.Metadata = map[string]string{
+			"assetType": "algorithm", "algorithmPrimitive": "signature", "algorithmFamily": "ECDSA", "algorithmName": "ECDSA", "ellipticCurve": curve,
+		}
+		a.PQC = &entities.PQCClassification{
+			Status: "vulnerable", Family: "ECDSA", Deadline: 2030, DatasetVersion: "1.8.0",
+			Deadlines: []entities.PQCDeadline{{Source: "NIST IR 8547", DeprecatedAfter: 2030, DisallowedAfter: 2035, Citation: "NIST IR 8547"}},
+		}
+		return a
+	}
+	for _, tc := range []struct {
+		curves                      []string
+		deadline, status, certainty string
+	}{
+		{[]string{"P-384", "P-256"}, "2027", "deprecated", "exact"},
+		{[]string{"P-256", "P-384"}, "2027", "deprecated", "exact"},
+		{[]string{"P-384", ""}, "2027", "deprecated", "inferred"},
+		{[]string{"", "P-256"}, "2027", "deprecated", "exact"},
+		{[]string{"P-384"}, "2028", "approved", "exact"},
+	} {
+		report := loadFixture(t, "all_asset_types.json")
+		report.Findings = report.Findings[:1]
+		report.Findings[0].CryptographicAssets = nil
+		for _, curve := range tc.curves {
+			report.Findings[0].CryptographicAssets = append(report.Findings[0].CryptographicAssets, asset(curve))
+		}
+		bom, err := NewConverter().Convert(preparedReport(t, report))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(*bom.Components) != 1 {
+			t.Fatalf("%q: %d components, want 1", tc.curves, len(*bom.Components))
+		}
+		p := propertyValues(&(*bom.Components)[0])
+		if p["scanoss:pqcDeadline"] != tc.deadline || p["scanoss:pqcNISTStatus"] != tc.status || p["scanoss:pqcNISTBasis"] != tc.certainty ||
+			strings.Contains(p["scanoss:pqcNISTCitation"], "8547") {
+			t.Errorf("%q: properties = %v", tc.curves, p)
 		}
 	}
 }
@@ -904,7 +950,9 @@ func TestConverter_ConvertClassicalWorstOfGroup(t *testing.T) {
 			"assetType": "algorithm", "algorithmPrimitive": "pke", "algorithmFamily": "RSA", "algorithmName": "RSA", "keyLength": bits,
 		}
 	}
-	strong, weak := pqc.ClassifyClassical(rsa("3072")), pqc.ClassifyClassical(rsa("1024"))
+	var classifier pqc.Refresher
+	strong := classifier.CurrentClassical(&entities.CryptographicAsset{Metadata: rsa("3072")})
+	weak := classifier.CurrentClassical(&entities.CryptographicAsset{Metadata: rsa("1024")})
 	if strong == nil || weak == nil || strong.Status != "acceptable" || weak.Status == "acceptable" {
 		t.Fatalf("dataset assessments: 3072 %+v, 1024 %+v", strong, weak)
 	}

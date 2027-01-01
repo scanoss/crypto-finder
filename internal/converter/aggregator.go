@@ -58,6 +58,11 @@ type AggregatedAsset struct {
 	// use must not hide behind a 3072-bit one.
 	Classical *entities.ClassicalAssessment
 
+	// PQC is the post-quantum classification with the soonest NIST dates among
+	// the grouped assets. Like the key size above, the curve is not part of the
+	// aggregation key, so a P-256 use must not hide behind a P-384 one.
+	PQC *entities.PQCClassification
+
 	// ReferenceFinding holds one representative finding for context
 	ReferenceFinding *entities.Finding
 }
@@ -142,6 +147,7 @@ func (a *Aggregator) AggregateResolvedAssets(report *oid.ResolvedReport) ([]Aggr
 func (a *Aggregator) aggregateFindings(findings []entities.Finding) ([]AggregatedAsset, error) {
 	// Map to group assets by their unique key
 	assetMap := make(map[string]*AggregatedAsset)
+	var refresher pqc.Refresher
 
 	// Iterate through all findings and assets
 	for i := range findings {
@@ -160,6 +166,8 @@ func (a *Aggregator) aggregateFindings(findings []entities.Finding) ([]Aggregate
 			assetName := a.getAssetKey(asset)
 			assetKey := a.getAggregationKey(asset, finding.FilePath)
 
+			classification := refresher.Current(asset)
+
 			// Create or retrieve aggregated asset
 			aggregated, exists := assetMap[assetKey]
 			if !exists {
@@ -170,6 +178,7 @@ func (a *Aggregator) aggregateFindings(findings []entities.Finding) ([]Aggregate
 					Identities:       []AssetIdentity{},
 					ReferenceAsset:   asset,
 					ReferenceFinding: finding,
+					PQC:              classification,
 				}
 				assetMap[assetKey] = aggregated
 			}
@@ -198,7 +207,8 @@ func (a *Aggregator) aggregateFindings(findings []entities.Finding) ([]Aggregate
 			// Merge this asset's crypto function into the group (deduped).
 			a.addCryptoFunctionIfNew(aggregated, asset)
 
-			aggregated.Classical = pqc.WorseClassical(aggregated.Classical, pqc.CurrentClassical(asset))
+			aggregated.PQC = pqc.Sooner(aggregated.PQC, classification)
+			aggregated.Classical = pqc.WorseClassical(aggregated.Classical, refresher.CurrentClassical(asset))
 		}
 	}
 

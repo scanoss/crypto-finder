@@ -95,8 +95,8 @@ func TestMaterializeResolvedKeyLength_WritesExactSizes(t *testing.T) {
 		}
 	}
 	// The size is what lets the classical assessment judge the RSA key.
-	before := pqc.ClassifyClassical(map[string]string{"assetType": "algorithm", "algorithmName": "RSA", "algorithmPrimitive": "pke"})
-	after := pqc.ClassifyClassical(report.Findings[0].CryptographicAssets[0].Metadata)
+	before := new(pqc.Refresher).CurrentClassical(&entities.CryptographicAsset{Metadata: map[string]string{"assetType": "algorithm", "algorithmName": "RSA", "algorithmPrimitive": "pke"}})
+	after := new(pqc.Refresher).CurrentClassical(&entities.CryptographicAsset{Metadata: report.Findings[0].CryptographicAssets[0].Metadata})
 	if before.Status != "unassessed" || after.Status == "unassessed" {
 		t.Errorf("classical status: %q without the size, %q with it; want unassessed, then assessed", before.Status, after.Status)
 	}

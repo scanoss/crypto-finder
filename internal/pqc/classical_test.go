@@ -4,6 +4,7 @@
 package pqc
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,10 @@ import (
 	"github.com/scanoss/crypto-finder/internal/entities"
 	"github.com/scanoss/crypto-finder/internal/oid"
 )
+
+func assessed(metadata map[string]string) *entities.ClassicalAssessment {
+	return new(Refresher).CurrentClassical(&entities.CryptographicAsset{Metadata: metadata})
+}
 
 // Invented metadata in the shape the rules emit; the verdicts are the
 // dataset's.
@@ -35,7 +40,7 @@ func TestClassifyClassical(t *testing.T) {
 		{"AES-GCM", map[string]string{"assetType": "algorithm", "algorithmFamily": "AES", "algorithmMode": "gcm", "keyLength": "256"}, "acceptable", "AES", nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := ClassifyClassical(tc.metadata)
+			a := assessed(tc.metadata)
 			if a == nil {
 				t.Fatal("no assessment")
 			}
@@ -55,7 +60,7 @@ func TestClassifyClassical(t *testing.T) {
 			}
 		})
 	}
-	if a := ClassifyClassical(map[string]string{"api": "no algorithm identity"}); a != nil {
+	if a := assessed(map[string]string{"api": "no algorithm identity"}); a != nil {
 		t.Errorf("an asset naming no algorithm was assessed: %+v", a)
 	}
 }
@@ -81,22 +86,22 @@ func TestCurrentClassical(t *testing.T) {
 	metadata := map[string]string{"algorithmFamily": "MD5"}
 	for _, version := range []string{"0.9.0", "", "bad"} {
 		asset := &entities.CryptographicAsset{Metadata: metadata, Classical: &entities.ClassicalAssessment{Status: "acceptable", DatasetVersion: version}}
-		if a := CurrentClassical(asset); a == nil || a.Status != "broken" {
+		if a := new(Refresher).CurrentClassical(asset); a == nil || a.Status != "broken" {
 			t.Errorf("version %q: not recomputed: %+v", version, a)
 		}
 	}
 	newer := &entities.ClassicalAssessment{Status: "kept", DatasetVersion: "99.0.0"}
-	if a := CurrentClassical(&entities.CryptographicAsset{Metadata: metadata, Classical: newer}); a != newer {
+	if a := new(Refresher).CurrentClassical(&entities.CryptographicAsset{Metadata: metadata, Classical: newer}); !reflect.DeepEqual(a, newer) {
 		t.Errorf("newer assessment replaced: %+v", a)
 	}
-	if a := CurrentClassical(&entities.CryptographicAsset{Metadata: metadata}); a == nil || a.Status != "broken" {
+	if a := new(Refresher).CurrentClassical(&entities.CryptographicAsset{Metadata: metadata}); a == nil || a.Status != "broken" {
 		t.Errorf("a report from before 1.11 was not assessed: %+v", a)
 	}
 }
 
 func TestClassicalProperties(t *testing.T) {
 	props := map[string][]string{}
-	for _, p := range ClassicalProperties(ClassifyClassical(map[string]string{"algorithmFamily": "MD5"})) {
+	for _, p := range ClassicalProperties(assessed(map[string]string{"algorithmFamily": "MD5"})) {
 		props[p.Name] = append(props[p.Name], p.Value)
 	}
 	if got := props["scanoss:classicalStatus"]; !slices.Equal(got, []string{"broken"}) {
@@ -121,7 +126,7 @@ func TestClassicalProperties(t *testing.T) {
 	}
 
 	unassessed := map[string]string{}
-	for _, p := range ClassicalProperties(ClassifyClassical(map[string]string{"algorithmFamily": "RSA"})) {
+	for _, p := range ClassicalProperties(assessed(map[string]string{"algorithmFamily": "RSA"})) {
 		unassessed[p.Name] = p.Value
 	}
 	if unassessed["scanoss:classicalStatus"] != "unassessed" || unassessed["scanoss:classicalMissing"] != "key_bits" {
@@ -151,11 +156,11 @@ func TestClassicalDecidedBy(t *testing.T) {
 		{"EXP-RC4-MD5", tls(map[string]string{"algorithmName": "EXP-RC4-MD5", "protocolCipherSuites": "EXP-RC4-MD5"}), "export"},
 		{"MD5", map[string]string{"assetType": "algorithm", "algorithmFamily": "MD5", "algorithmPrimitive": "hash"}, "MD5"},
 	} {
-		if a := ClassifyClassical(tc.metadata); a == nil || a.DecidedBy != tc.want {
+		if a := assessed(tc.metadata); a == nil || a.DecidedBy != tc.want {
 			t.Errorf("%s: decided_by of %+v, want %q", tc.name, a, tc.want)
 		}
 	}
-	if a := ClassifyClassical(map[string]string{"api": "no algorithm identity"}); a != nil {
+	if a := assessed(map[string]string{"api": "no algorithm identity"}); a != nil {
 		t.Errorf("an asset naming no algorithm was assessed: %+v", a)
 	}
 }
@@ -165,11 +170,11 @@ func TestClassicalDecidedBy(t *testing.T) {
 func TestCurrentClassicalFillsDecidedBy(t *testing.T) {
 	metadata := map[string]string{"assetType": "algorithm", "algorithmFamily": "MD5"}
 	old := &entities.ClassicalAssessment{Status: "broken", Family: "MD5", DatasetVersion: pqcdataset.Version()}
-	if a := CurrentClassical(&entities.CryptographicAsset{Metadata: metadata, Classical: old}); a.DecidedBy != "MD5" || old.DecidedBy != "" {
+	if a := new(Refresher).CurrentClassical(&entities.CryptographicAsset{Metadata: metadata, Classical: old}); a.DecidedBy != "MD5" || old.DecidedBy != "" {
 		t.Errorf("got %+v, stored %+v", a, old)
 	}
 	other := &entities.ClassicalAssessment{Status: "acceptable", Family: "MD5", DatasetVersion: pqcdataset.Version()}
-	if a := CurrentClassical(&entities.CryptographicAsset{Metadata: metadata, Classical: other}); a != other {
+	if a := new(Refresher).CurrentClassical(&entities.CryptographicAsset{Metadata: metadata, Classical: other}); !reflect.DeepEqual(a, other) {
 		t.Errorf("a disagreeing assessment was changed: %+v", a)
 	}
 }

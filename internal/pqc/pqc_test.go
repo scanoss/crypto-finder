@@ -4,6 +4,8 @@
 package pqc
 
 import (
+	"maps"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -25,13 +27,13 @@ func TestAnnotate(t *testing.T) {
 
 	for _, i := range []int{0, 1} {
 		c := a[i].PQC
-		if c == nil || c.Status != "vulnerable" || c.Family != "RSA" || c.Deadline != 2030 || len(c.Deadlines) != 2 || c.DatasetVersion == "" {
+		if c == nil || c.Status != "vulnerable" || c.Family != "RSA" || c.Deadline != 2028 || len(c.Deadlines) != 2 || c.DatasetVersion == "" {
 			t.Fatalf("asset %d: %+v", i, c)
 		}
-		if cnsa := c.Deadlines[0]; cnsa.Source != "CNSA 2.0" || cnsa.MigrateBy != 2030 || !strings.HasPrefix(cnsa.Citation, "CNSA 2.0") {
+		if cnsa := c.Deadlines[1]; cnsa.Source != "CNSA 2.0" || cnsa.MigrateBy != 2030 || !strings.HasPrefix(cnsa.Citation, "CNSA 2.0") {
 			t.Errorf("asset %d CNSA: %+v", i, cnsa)
 		}
-		if nist := c.Deadlines[1]; nist.Source != "NIST IR 8547" || nist.DeprecatedAfter != 2030 || nist.DisallowedAfter != 2035 {
+		if nist := c.Deadlines[0]; nist.Source != "NIST Transition Timelines" || nist.DeprecatedAfter != 2028 || nist.DisallowedAfter != 2032 {
 			t.Errorf("asset %d NIST: %+v", i, nist)
 		}
 		for k := range a[i].Metadata {
@@ -67,23 +69,87 @@ func TestAnnotateHybridKEM(t *testing.T) {
 	}
 }
 
+func classified(metadata map[string]string) *entities.PQCClassification {
+	return new(Refresher).Current(&entities.CryptographicAsset{Metadata: metadata})
+}
+
+// The block and the CBOM properties of each way NIST can date a finding. A
+// year or a certainty that is not NIST's must not appear in either.
+func TestNISTDates(t *testing.T) {
+	const url = "https://csrc.nist.gov/projects/crypto-transitions/timelines"
+	for _, tc := range []struct {
+		name     string
+		metadata map[string]string
+		deadline string
+		want     map[string]string // the scanoss:pqcNIST* properties but the citation
+	}{
+		{
+			"P-256",
+			map[string]string{"algorithmFamily": "ECDSA", "ellipticCurve": "P-256"},
+			"2027",
+			map[string]string{"Status": "deprecated", "Basis": "exact", "DisallowedAfter": "2027", "URL": url},
+		},
+		{
+			"P-384",
+			map[string]string{"algorithmFamily": "ECDSA", "ellipticCurve": "P-384"},
+			"2028",
+			map[string]string{"Status": "approved", "Basis": "exact", "DeprecatedAfter": "2028", "DisallowedAfter": "2032", "URL": url},
+		},
+		{
+			"unknown curve",
+			map[string]string{"algorithmFamily": "ECDSA"},
+			"2027",
+			map[string]string{"Status": "deprecated", "Basis": "inferred", "Missing": "curve", "DisallowedAfter": "2027", "URL": url},
+		},
+		{
+			"X25519",
+			map[string]string{"algorithmFamily": "ECDH", "algorithmName": "X25519"},
+			"2030",
+			map[string]string{"Status": "undated"},
+		},
+		{
+			"RSA-2048",
+			map[string]string{"algorithmFamily": "RSA", "keyLength": "2048"},
+			"2028",
+			map[string]string{"Status": "approved", "Basis": "exact", "DeprecatedAfter": "2028", "DisallowedAfter": "2032", "URL": url},
+		},
+		{
+			"static RSA suite",
+			map[string]string{"assetType": "protocol", "protocolType": "tls", "algorithmName": "TLS_RSA_WITH_AES_128_GCM_SHA256"},
+			"2030",
+			map[string]string{"Status": "disallowed", "Basis": "exact", "URL": url},
+		},
+		{"hybrid", map[string]string{"algorithmFamily": "ML-KEM", "algorithmName": "X25519MLKEM768"}, "", map[string]string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, citation, deadline := map[string]string{}, "", ""
+			for _, p := range Properties(classified(tc.metadata)) {
+				if p.Name == "scanoss:pqcDeadline" {
+					deadline = p.Value
+				}
+				if p.Name == "scanoss:pqcNISTCitation" {
+					citation = p.Value
+				} else if key, ok := strings.CutPrefix(p.Name, "scanoss:pqcNIST"); ok {
+					got[key] = p.Value
+				}
+			}
+			if !maps.Equal(got, tc.want) || deadline != tc.deadline {
+				t.Errorf("deadline %q, NIST %v; want %q, %v", deadline, got, tc.deadline, tc.want)
+			}
+			if cited := strings.Contains(citation, "Transition Timelines (December 30, 2026)"); cited != (tc.want["URL"] != "") {
+				t.Errorf("citation = %q", citation)
+			}
+		})
+	}
+}
+
 func TestProperties(t *testing.T) {
 	props := map[string]string{}
-	for _, p := range Properties(Classify(map[string]string{"algorithmFamily": "RSAES-OAEP"})) {
+	for _, p := range Properties(classified(map[string]string{"algorithmFamily": "RSAES-OAEP"})) {
 		props[p.Name] = p.Value
 	}
-	for name, want := range map[string]string{
-		"scanoss:pqcStatus": "vulnerable", "scanoss:pqcFamily": "RSA", "scanoss:pqcDeadline": "2030",
-		"scanoss:pqcNISTDeprecatedAfter": "2030", "scanoss:pqcNISTDisallowedAfter": "2035", "scanoss:pqcCNSAMigrateBy": "2030",
-	} {
-		if props[name] != want {
-			t.Errorf("%s = %q, want %q", name, props[name], want)
-		}
-	}
-	if !strings.HasPrefix(props["scanoss:pqcCNSACitation"], "CNSA 2.0") || !strings.HasPrefix(props["scanoss:pqcNISTCitation"], "NIST IR 8547") {
-		t.Errorf("citations = %q / %q", props["scanoss:pqcCNSACitation"], props["scanoss:pqcNISTCitation"])
-	}
-	if _, ok := props["scanoss:pqcNISTMigrateBy"]; ok || props["scanoss:pqcDatasetVersion"] == "" {
+	if props["scanoss:pqcStatus"] != "vulnerable" || props["scanoss:pqcFamily"] != "RSA" || props["scanoss:pqcCNSAMigrateBy"] != "2030" ||
+		!strings.HasPrefix(props["scanoss:pqcCNSACitation"], "CNSA 2.0") || props["scanoss:pqcDatasetVersion"] == "" {
 		t.Errorf("properties = %v", props)
 	}
 	if Properties(nil) != nil {
@@ -92,31 +158,65 @@ func TestProperties(t *testing.T) {
 }
 
 func TestCurrent(t *testing.T) {
-	metadata := map[string]string{"algorithmFamily": "RSAES-OAEP"}
-	for _, version := range []string{"0.9.0", "", "bad"} {
-		asset := &entities.CryptographicAsset{Metadata: metadata, PQC: &entities.PQCClassification{Status: "unassessed", DatasetVersion: version}}
-		if c := Current(asset); c == nil || c.Status != "vulnerable" {
-			t.Errorf("version %q: not recomputed: %+v", version, c)
+	metadata := map[string]string{"algorithmFamily": "ECDSA", "ellipticCurve": "P-384"}
+	current := classified(metadata)
+	old := func(version string) *entities.PQCClassification {
+		return &entities.PQCClassification{
+			Status: "vulnerable", Family: "ECDSA", Deadline: 2030, DatasetVersion: version,
+			Deadlines: []entities.PQCDeadline{{Source: "NIST IR 8547", DeprecatedAfter: 2030, DisallowedAfter: 2035, Citation: "x"}},
+		}
+	}
+	for name, mined := range map[string]*entities.PQCClassification{
+		"none": nil, "older": old("1.8.0"), "no version": old(""), "bad version": old("bad"),
+		"superseded dates under this version": old(current.DatasetVersion),
+		"current":                             current,
+	} {
+		if c := new(Refresher).Current(&entities.CryptographicAsset{Metadata: metadata, PQC: mined}); !reflect.DeepEqual(c, current) {
+			t.Errorf("%s: %+v, want %+v", name, c, current)
 		}
 	}
 	newer := &entities.PQCClassification{Status: "kept", DatasetVersion: "99.0.0"}
-	if c := Current(&entities.CryptographicAsset{Metadata: metadata, PQC: newer}); c != newer {
+	if c := new(Refresher).Current(&entities.CryptographicAsset{Metadata: metadata, PQC: newer}); !reflect.DeepEqual(c, newer) {
 		t.Errorf("newer classification replaced: %+v", c)
-	}
-	if c := Current(&entities.CryptographicAsset{Metadata: metadata}); c == nil || c.Status != "vulnerable" {
-		t.Errorf("missing classification not computed: %+v", c)
 	}
 }
 
-func TestCompareVersions(t *testing.T) {
-	for _, c := range []struct {
-		a, b string
-		want int
-	}{
-		{"1.0.0", "1.0.0", 0}, {"1.0.0", "1.1.0", -1}, {"1.10.0", "1.9.0", 1}, {"bad", "1.0.0", -1}, {"1.0.0", "bad", 1},
-	} {
-		if got := compareVersions(c.a, c.b); got != c.want {
-			t.Errorf("compareVersions(%q, %q) = %d, want %d", c.a, c.b, got, c.want)
+// An asset derived from another one is dated by its own metadata, whatever
+// block it copied.
+func TestAnnotateIgnoresACopiedBlock(t *testing.T) {
+	anchor := classified(map[string]string{"algorithmFamily": "ECDSA", "ellipticCurve": "P-256"})
+	report := &entities.InterimReport{Findings: []entities.Finding{{CryptographicAssets: []entities.CryptographicAsset{
+		{PQC: anchor, Metadata: map[string]string{"algorithmFamily": "ECDSA", "ellipticCurve": "P-384"}},
+		{PQC: anchor, Metadata: map[string]string{"assetType": "related-crypto-material", "materialType": "salt"}},
+	}}}}
+	Annotate((*oid.ResolvedReport)(report))
+	a := report.Findings[0].CryptographicAssets
+	if a[0].PQC == nil || a[0].PQC.Deadline != 2028 {
+		t.Errorf("P-384: %+v", a[0].PQC)
+	}
+	if a[1].PQC != nil {
+		t.Errorf("salt: %+v", a[1].PQC)
+	}
+}
+
+func TestSooner(t *testing.T) {
+	// Each one comes before the ones below it.
+	order := []*entities.PQCClassification{
+		classified(map[string]string{"algorithmName": "TLS_RSA_WITH_AES_128_GCM_SHA256"}),
+		classified(map[string]string{"algorithmFamily": "ECDSA", "ellipticCurve": "P-256"}),
+		classified(map[string]string{"algorithmFamily": "ECDSA"}),
+		classified(map[string]string{"algorithmFamily": "ECDSA", "ellipticCurve": "P-384"}),
+		classified(map[string]string{"algorithmFamily": "ECDH", "algorithmName": "X25519"}),
+	}
+	for i, a := range order {
+		for _, b := range order[i:] {
+			if Sooner(a, b) != a || Sooner(b, a) != a {
+				t.Errorf("%+v does not come before %+v", a, b)
+			}
 		}
+	}
+	hybrid := classified(map[string]string{"algorithmName": "X25519MLKEM768"})
+	if Sooner(hybrid, order[0]) != hybrid || Sooner(nil, order[0]) != nil || Sooner(order[0], nil) != order[0] {
+		t.Error("an asset without dates was replaced or won")
 	}
 }

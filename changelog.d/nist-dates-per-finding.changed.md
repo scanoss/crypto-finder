@@ -1,0 +1,21 @@
+- Each finding shows NIST's dates of December 30, 2026 for its own curve or key
+  size, instead of the superseded 2030 and 2035 of its family: P-256 is
+  disallowed after 2027, P-384 and RSA from 2048 bits are deprecated after 2028
+  and disallowed after 2032. In `pqc.deadlines` the entry's `source` is
+  `NIST Transition Timelines`, the soonest entry comes first, and `deadline` is
+  the earliest current year. CNSA 2.0 dates and statuses do not change.
+- The new optional `pqc.nist` object says how to read those dates: `status`
+  (`approved`, `deprecated` or `disallowed` already, or `undated`, as X25519 is),
+  `basis` (`exact`, or `inferred` with the unknown facts in `missing`) and `url`,
+  NIST's page. The report format stays `1.12`, but a validator that refuses
+  unknown fields needs the new `schemas/interim-report-schema.json`. Read
+  `nist.status` before `deadline`: what NIST disallows already has no NIST year.
+- A CBOM carries the same as `scanoss:pqcNISTStatus`, `scanoss:pqcNISTBasis`,
+  `scanoss:pqcNISTMissing` and `scanoss:pqcNISTURL`, beside the existing
+  properties. A component that groups findings with different curves or key sizes
+  shows the soonest NIST dates among them. `convert` and `cbom` date older
+  reports again.
+- The PQC dataset is crypto-pqc-dataset v1.9.0 (`github.com/scanoss/reach`
+  v0.90.0). A TLS finding that states a suite, curve or key size is no longer
+  classified by its library's default groups, and one that states only a cipher
+  suite is now classified by that suite.

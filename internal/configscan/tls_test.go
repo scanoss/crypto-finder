@@ -17,10 +17,14 @@
 package configscan
 
 import (
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/scanoss/crypto-finder/internal/pqc"
 )
 
 // declaredIn lists file's assets as "rule name" lines.
@@ -97,6 +101,29 @@ func TestGroupsCarryTheirFamily(t *testing.T) {
 		if got[name] != w {
 			t.Errorf("%s: algorithmFamily %q, want %q", name, got[name], w)
 		}
+	}
+}
+
+// A group, curve or key size written in a file dates its own finding.
+func TestConfigFindingsKeepWhatDatesThem(t *testing.T) {
+	assets := scanAssets(t, map[string]string{
+		"openssl.cnf": "[s]\nGroups = X25519:prime256v1:secp384r1:ffdhe2048\nCipherString = AES128-SHA:ECDHE-RSA-AES128-GCM-SHA256\n",
+	})["openssl.cnf"]
+	got := map[string]string{}
+	var classifier pqc.Refresher
+	for i := range assets {
+		c := classifier.Current(&assets[i])
+		if c == nil || c.NIST == nil {
+			t.Fatalf("%v: no NIST status", assets[i].Metadata)
+		}
+		got[assets[i].Metadata["algorithmName"]] = strings.TrimSpace(fmt.Sprintf("%d %s %s", c.Deadline, c.NIST.Status, c.NIST.Basis))
+	}
+	want := map[string]string{
+		"X25519": "2030 undated", "prime256v1": "2027 deprecated exact", "secp384r1": "2028 approved exact", "ffdhe2048": "2028 approved exact",
+		"AES128-SHA": "2030 disallowed exact", "ECDHE-RSA-AES128-GCM-SHA256": "2027 deprecated inferred",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
 

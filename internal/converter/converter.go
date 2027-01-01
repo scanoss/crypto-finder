@@ -250,7 +250,7 @@ func (c *Converter) convertAggregatedAsset(aggregated *AggregatedAsset) (*cdx.Co
 	baseComponent.Evidence = c.buildEvidence(aggregated)
 	if aggregated.AssetType == AssetTypeAlgorithm || aggregated.AssetType == AssetTypeRelatedCryptoMaterial ||
 		aggregated.AssetType == AssetTypeProtocol {
-		addPQCProperties(baseComponent, aggregated.ReferenceAsset)
+		addPQCProperties(baseComponent, aggregated)
 		addClassicalProperties(baseComponent, aggregated)
 	}
 
@@ -261,17 +261,18 @@ func (c *Converter) convertAggregatedAsset(aggregated *AggregatedAsset) (*cdx.Co
 	return baseComponent, nil
 }
 
-// addPQCProperties writes the asset's post-quantum classification as flat
-// properties: the report's own when it is current, recomputed when an older
-// dataset produced it or the report predates scan format 1.8.
+// addPQCProperties writes the group's post-quantum classification as flat
+// properties: the one with the soonest NIST dates among its assets, each the
+// report's own when it is current, recomputed when an older dataset produced
+// it or the report predates scan format 1.8.
 //
 // A protocol component carries them too (roadmap#72): a TLS finding whose
 // project configures no groups is classified from its library's defaults, and
 // that verdict is what the CBOM is being asked for. A protocol the dataset
 // cannot speak for classifies to nothing and writes no properties, exactly as
 // before.
-func addPQCProperties(component *cdx.Component, asset *entities.CryptographicAsset) {
-	for _, p := range pqc.Properties(pqc.Current(asset)) {
+func addPQCProperties(component *cdx.Component, aggregated *AggregatedAsset) {
+	for _, p := range pqc.Properties(aggregated.PQC) {
 		addCustomProperty(component, p.Name, p.Value)
 	}
 }
@@ -281,11 +282,7 @@ func addPQCProperties(component *cdx.Component, asset *entities.CryptographicAss
 // same recompute rule as PQC (the report's own when it is current, recomputed
 // when an older dataset produced it or the report predates scan format 1.11).
 func addClassicalProperties(component *cdx.Component, aggregated *AggregatedAsset) {
-	assessment := aggregated.Classical
-	if assessment == nil {
-		assessment = pqc.CurrentClassical(aggregated.ReferenceAsset)
-	}
-	for _, p := range pqc.ClassicalProperties(assessment) {
+	for _, p := range pqc.ClassicalProperties(aggregated.Classical) {
 		addCustomProperty(component, p.Name, p.Value)
 	}
 }
