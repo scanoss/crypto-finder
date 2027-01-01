@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/scanoss/crypto-finder/internal/entities"
 )
@@ -536,3 +538,18 @@ func defaultRecords() []Record {
 	}
 	return records
 }
+
+// parameterOIDs are the OIDs the catalog selects by parameter set.
+var parameterOIDs = sync.OnceValue(func() map[string]bool {
+	ids := map[string]bool{}
+	for _, record := range defaultRecords() {
+		if slices.Contains(record.Required, DimensionParameterSet) {
+			ids[record.OID] = true
+		}
+	}
+	return ids
+})
+
+// NamesParameter reports whether an OID stands for one parameter set of an
+// algorithm, such as AES-256-GCM, and not for the algorithm.
+func NamesParameter(id string) bool { return parameterOIDs()[id] }

@@ -55,6 +55,12 @@ const (
 	// CycloneDX 1.6 has no fingerprint field; its output keeps them here.
 	scanossCertificateFingerprintPropertyName = "scanoss:certificateFingerprintSHA256"
 	scanossPublicKeyFingerprintPropertyName   = "scanoss:publicKeyFingerprintSHA256"
+
+	// On a component whose findings do not all have its PQC dates: that these
+	// are the soonest, and the curve or key size they belong to.
+	scanossPQCDateScopePropertyName     = "scanoss:pqcDateScope"
+	pqcDateScopeSoonest                 = "soonest-in-group"
+	scanossPQCDateParameterPropertyName = "scanoss:pqcDateParameter"
 )
 
 // Converter transforms interim reports to CycloneDX BOM format.
@@ -250,7 +256,7 @@ func (c *Converter) convertAggregatedAsset(aggregated *AggregatedAsset) (*cdx.Co
 	baseComponent.Evidence = c.buildEvidence(aggregated)
 	if aggregated.AssetType == AssetTypeAlgorithm || aggregated.AssetType == AssetTypeRelatedCryptoMaterial ||
 		aggregated.AssetType == AssetTypeProtocol {
-		addPQCProperties(baseComponent, aggregated.ReferenceAsset)
+		addPQCProperties(baseComponent, aggregated)
 		addClassicalProperties(baseComponent, aggregated)
 	}
 
@@ -261,18 +267,41 @@ func (c *Converter) convertAggregatedAsset(aggregated *AggregatedAsset) (*cdx.Co
 	return baseComponent, nil
 }
 
-// addPQCProperties writes the asset's post-quantum classification as flat
-// properties: the report's own when it is current, recomputed when an older
-// dataset produced it or the report predates scan format 1.8.
+// addPQCProperties writes the group's post-quantum classification as flat
+// properties: the one with the soonest NIST dates among its assets, each the
+// report's own when it is current, recomputed when an older dataset produced
+// it or the report predates scan format 1.8.
 //
 // A protocol component carries them too (roadmap#72): a TLS finding whose
 // project configures no groups is classified from its library's defaults, and
 // that verdict is what the CBOM is being asked for. A protocol the dataset
 // cannot speak for classifies to nothing and writes no properties, exactly as
 // before.
-func addPQCProperties(component *cdx.Component, asset *entities.CryptographicAsset) {
-	for _, p := range pqc.Properties(pqc.Current(asset)) {
+func addPQCProperties(component *cdx.Component, aggregated *AggregatedAsset) {
+	for _, p := range pqc.Properties(aggregated.PQC) {
 		addCustomProperty(component, p.Name, p.Value)
+	}
+	if aggregated.PQCMixed {
+		omitParameter(component)
+		addCustomProperty(component, scanossPQCDateScopePropertyName, pqcDateScopeSoonest)
+		addCustomProperty(component, scanossPQCDateParameterPropertyName, aggregated.PQCParameter)
+	}
+}
+
+// omitParameter removes what states one parameter for a whole group whose
+// findings have different ones.
+func omitParameter(component *cdx.Component) {
+	crypto := component.CryptoProperties
+	if crypto.AlgorithmProperties != nil {
+		crypto.AlgorithmProperties.ParameterSetIdentifier = ""
+	}
+	if oid.NamesParameter(crypto.OID) {
+		crypto.OID = ""
+	}
+	if component.Properties != nil {
+		*component.Properties = slices.DeleteFunc(*component.Properties, func(p cdx.Property) bool {
+			return p.Name == scanossCurvePropertyName
+		})
 	}
 }
 
@@ -281,11 +310,7 @@ func addPQCProperties(component *cdx.Component, asset *entities.CryptographicAss
 // same recompute rule as PQC (the report's own when it is current, recomputed
 // when an older dataset produced it or the report predates scan format 1.11).
 func addClassicalProperties(component *cdx.Component, aggregated *AggregatedAsset) {
-	assessment := aggregated.Classical
-	if assessment == nil {
-		assessment = pqc.CurrentClassical(aggregated.ReferenceAsset)
-	}
-	for _, p := range pqc.ClassicalProperties(assessment) {
+	for _, p := range pqc.ClassicalProperties(aggregated.Classical) {
 		addCustomProperty(component, p.Name, p.Value)
 	}
 }

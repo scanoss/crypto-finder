@@ -781,7 +781,8 @@ func TestConverter_ConvertPQCProperties(t *testing.T) {
 		properties := propertyValues(&component)
 		if component.CryptoProperties.AssetType == cdx.CryptoAssetTypeAlgorithm {
 			if properties["scanoss:pqcStatus"] != "vulnerable" || properties["scanoss:pqcFamily"] != "RSA" ||
-				properties["scanoss:pqcNISTDisallowedAfter"] != "2035" || properties["scanoss:pqcDeadline"] != "2030" || properties["scanoss:pqcDatasetVersion"] == "" {
+				properties["scanoss:pqcNISTDisallowedAfter"] != "2032" || properties["scanoss:pqcNISTBasis"] != "inferred" ||
+				properties["scanoss:pqcNISTMissing"] != "key_bits" || properties["scanoss:pqcDeadline"] != "2028" || properties["scanoss:pqcDatasetVersion"] == "" {
 				t.Errorf("RSA-OAEP properties = %v", properties)
 			}
 			continue
@@ -904,7 +905,9 @@ func TestConverter_ConvertClassicalWorstOfGroup(t *testing.T) {
 			"assetType": "algorithm", "algorithmPrimitive": "pke", "algorithmFamily": "RSA", "algorithmName": "RSA", "keyLength": bits,
 		}
 	}
-	strong, weak := pqc.ClassifyClassical(rsa("3072")), pqc.ClassifyClassical(rsa("1024"))
+	var classifier pqc.Refresher
+	strong := classifier.CurrentClassical(&entities.CryptographicAsset{Metadata: rsa("3072")})
+	weak := classifier.CurrentClassical(&entities.CryptographicAsset{Metadata: rsa("1024")})
 	if strong == nil || weak == nil || strong.Status != "acceptable" || weak.Status == "acceptable" {
 		t.Fatalf("dataset assessments: 3072 %+v, 1024 %+v", strong, weak)
 	}

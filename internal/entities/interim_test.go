@@ -27,8 +27,8 @@ import (
 func TestInterimFormatVersion_Is1_12(t *testing.T) {
 	t.Parallel()
 
-	if InterimFormatVersion != "1.12" {
-		t.Errorf("InterimFormatVersion = %q, want %q", InterimFormatVersion, "1.12")
+	if InterimFormatVersion != "1.13" {
+		t.Errorf("InterimFormatVersion = %q, want %q", InterimFormatVersion, "1.13")
 	}
 }
 

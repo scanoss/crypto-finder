@@ -19,61 +19,52 @@ package pqc
 import (
 	"strings"
 
-	pqcdataset "github.com/scanoss/crypto-pqc-dataset"
+	reachpqc "github.com/scanoss/reach/cryptoreach/pqc"
 
 	"github.com/scanoss/crypto-finder/internal/entities"
 )
 
-// ClassifyClassical gives an asset's classical security from its metadata:
-// broken, deprecated, acceptable or unassessed, independent of its PQC
-// status. It returns nil when the metadata names no algorithm. The dataset
-// reads the key size from keyLength or materialSize, the fields the rules
-// emit, and never guesses one: an RSA finding without it is unassessed with
-// key_bits missing.
-func ClassifyClassical(metadata map[string]string) *entities.ClassicalAssessment {
-	if !pqcdataset.NamesAlgorithm(metadata) {
+// CurrentClassical returns an asset's classical security: broken, deprecated,
+// acceptable or unassessed, independent of its PQC status. It is the
+// assessment the asset carries when this binary's dataset version or a newer
+// one produced it, recomputed from the metadata otherwise (a report from
+// before schema 1.11 carries none), and nil when the metadata names no
+// algorithm. The dataset reads the key size from keyLength or materialSize,
+// the fields the rules emit, and never guesses one: an RSA finding without it
+// is unassessed with key_bits missing.
+func (r *Refresher) CurrentClassical(asset *entities.CryptographicAsset) *entities.ClassicalAssessment {
+	return assess(r, asset.Classical, findingOf(asset))
+}
+
+// assess is CurrentClassical for a finding that carries the assessment mined.
+func assess(r *Refresher, mined *entities.ClassicalAssessment, f finding) *entities.ClassicalAssessment {
+	a := r.blocks.CurrentClassical(fromSchema(mined), f.metadata)
+	if a == nil {
 		return nil
 	}
-	a, _ := pqcdataset.ClassifyClassical(metadata)
 	out := &entities.ClassicalAssessment{
-		Status: string(a.Status), Family: a.Family, DecidedBy: a.Family, Reason: a.Reason, DatasetVersion: a.DatasetVersion,
-	}
-	if a.Component != "" {
-		out.DecidedBy = a.Component
+		Status: a.Status, Family: a.Family, DecidedBy: a.DecidedBy, Reason: a.Reason,
+		Missing: a.Missing, DatasetVersion: a.DatasetVersion,
 	}
 	for _, c := range a.Citations {
 		out.Citations = append(out.Citations, entities.ClassicalCitation(c))
 	}
-	for _, f := range a.Missing {
-		out.Missing = append(out.Missing, string(f))
-	}
 	return out
 }
 
-// CurrentClassical returns an asset's classical assessment: the one it
-// carries when this binary's dataset version or a newer one produced it,
-// recomputed from the metadata otherwise (a report from before schema 1.11
-// carries none).
-func CurrentClassical(asset *entities.CryptographicAsset) *entities.ClassicalAssessment {
-	if asset.Classical != nil && compareVersions(asset.Classical.DatasetVersion, pqcdataset.Version()) >= 0 {
-		return withDecidedBy(asset.Classical, asset.Metadata)
+// fromSchema is a report's assessment as reach reads it.
+func fromSchema(a *entities.ClassicalAssessment) *reachpqc.ClassicalAssessment {
+	if a == nil {
+		return nil
 	}
-	return ClassifyClassical(asset.Metadata)
-}
-
-// withDecidedBy fills decided_by on an assessment written before the field
-// existed, when this dataset version gives the same verdict.
-func withDecidedBy(a *entities.ClassicalAssessment, metadata map[string]string) *entities.ClassicalAssessment {
-	if a.DecidedBy != "" || a.DatasetVersion != pqcdataset.Version() {
-		return a
+	out := &reachpqc.ClassicalAssessment{
+		Status: a.Status, Family: a.Family, DecidedBy: a.DecidedBy, Reason: a.Reason,
+		Missing: a.Missing, DatasetVersion: a.DatasetVersion,
 	}
-	now := ClassifyClassical(metadata)
-	if now == nil || now.Status != a.Status || now.Family != a.Family {
-		return a
+	for _, c := range a.Citations {
+		out.Citations = append(out.Citations, reachpqc.ClassicalCitation(c))
 	}
-	out := *a
-	out.DecidedBy = now.DecidedBy
-	return &out
+	return out
 }
 
 // classicalRank orders statuses from least to most severe, as the dataset

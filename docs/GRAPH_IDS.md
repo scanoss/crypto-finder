@@ -40,7 +40,7 @@ enforces both directions.
 | Graph algorithm, C# | `GraphAlgoVersionCSharp` | `graph-algo-cs-5` | C# graphs |
 | Graph-fragment schema | `SchemaVersion` | `graph-fragment-1.43` | The fragment wire format |
 | Callgraph schema | `CallgraphSchemaVersion` / `CallgraphInternedSchemaVersion` | `6.14` / `6.19` | The `--export-callgraph` contract (inlined / interned frames) |
-| Interim report format | `schema.InterimFormatVersion` (reach `cryptoreach/schema`) | `1.12` | The findings report |
+| Interim report format | `schema.InterimFormatVersion` (reach `cryptoreach/schema`) | `1.13` | The findings report |
 
 `graphfrag.GraphAlgoVersionFor(ecosystem)` returns the graph algorithm id of
 an ecosystem; a fragment without an ecosystem reads as Java. Consumers

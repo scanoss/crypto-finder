@@ -5,7 +5,7 @@ your consumer needs, then read its section.
 
 | File | Written by | Schema version today | Read it for |
 |---|---|---|---|
-| [Interim JSON](#interim-json-format) | `scan` (default), `scan --output`, `annotate --findings-output` | `1.12` (`cryptoreach/schema`, `schemas/`) | Every finding with its metadata |
+| [Interim JSON](#interim-json-format) | `scan` (default), `scan --output`, `annotate --findings-output` | `1.13` (`cryptoreach/schema`, `schemas/`) | Every finding with its metadata |
 | [Call graph export](#call-graph-export) | `scan --export-callgraph` | `6.19` interned (`6.14` with `--export-callgraph-interned-frames=false`) | Call chains and a reachability verdict per finding |
 | [Graph fragment](#graph-fragment-export) | `scan --export-graph-fragment` | `graph-fragment-1.43` | The reusable structural graph, input of `annotate` |
 | [CycloneDX CBOM](#cyclonedx-cbom-format) | `scan --format cyclonedx`, `convert`, `cbom` | CycloneDX 1.7, or 1.6 with `--format cyclonedx16` | A standard inventory for other tools |
@@ -23,7 +23,7 @@ The interim report is the primary findings artifact. It contains finding metadat
 
 ```json
 {
-  "version": "1.5",
+  "version": "1.13",
   "tool": {
     "name": "crypto-finder",
     "version": "0.1.0"
@@ -73,7 +73,7 @@ The interim report is the primary findings artifact. It contains finding metadat
 
 | Field | Description |
 |-------|-------------|
-| `version` | Format version (currently "1.5") |
+| `version` | Format version (currently "1.13") |
 | `tool.name` | Scanner used (crypto-finder) |
 | `tool.version` | Scanner version |
 | `findings` | Array of file-level findings |
@@ -104,9 +104,72 @@ The interim report is the primary findings artifact. It contains finding metadat
 | `parameter_conditions` | Structured argument predicates parsed from the rule's `parameterCondition` metadata — which argument value/type selects this asset variant (v1.4+, omitted when the rule carries no predicate) |
 | `conditioned_value` | The resolved condition, such as `param[0]==HmacSHA256`, a per-value asset was specialized for. It is part of the asset's `finding_id` and `occurrence_key`, so a report read back by another scan, such as published dependency findings, keeps one identity per value (v1.7+, omitted on every other asset) |
 | `terminal_start_col`, `terminal_end_col` | Columns of the call that encloses an asset matched on an argument span, such as `new KeyParameter(key)` inside `cipher.init(...)`. They locate the crypto call for the callgraph export and the `occurrence_key`, so a report read back by another scan finds the same call (v1.7+, omitted on every other asset) |
-| `pqc` | Post-quantum classification of an asset that names an algorithm (v1.8+, omitted on every other asset): `status` (`vulnerable`, `safe`, `hybrid`, `not_applicable` or `unassessed`; new values may appear), `family` (omitted when `unassessed`), `deadline` (the earliest year any cited source sets: the worst case to plan against), `deadlines` (one entry per source: `source`, `deprecated_after`, `disallowed_after`, `migrate_by`, `citation`) and `dataset_version`. A CBOM carries the same classification as flat `scanoss:pqc*` properties |
+| `pqc` | Post-quantum classification of an asset that names an algorithm (v1.8+, omitted on every other asset): `status` (`vulnerable`, `safe`, `hybrid`, `not_applicable` or `unassessed`; new values may appear), `family` (omitted when `unassessed`), `deadline` (the earliest year any cited source sets), `deadlines` (one entry per source, the soonest first: `source`, `deprecated_after`, `disallowed_after`, `migrate_by`, `citation`), `nist` (see [NIST dates](#nist-dates)) and `dataset_version`. A CBOM carries the same classification as flat `scanoss:pqc*` properties |
 | `classical` | Classical security of an asset that names an algorithm, from the same dataset (v1.11+, omitted on every other asset), independent of `pqc`: MD5 is `not_applicable` to PQC and `broken` here. `status` (`broken`: a published practical attack on the property it is used for; `deprecated`: a cited authority disallows it or restricts it to legacy use, such as SHA-1 in HMAC, an ECB mode or a 1024-bit RSA key; `acceptable`; `unassessed`: the dataset does not know the algorithm or needs a fact the finding lacks; new values may appear), `family` (the most severe algorithm the asset names, so the MD5 in `MD5withRSA` is never hidden by the RSA), `decided_by` (what decided the status: the family, or what is no family, such as a protocol version `TLS 1.0` or a suite property `null-cipher`, `export`, `anonymous` or `static-rsa`), `reason`, `citations` (`document`, `section`, `url`; never empty on `broken` or `deprecated`), `missing` (`key_bits`, `curve` or `identity`: the facts the asset did not carry; a key size is read from `metadata.keyLength` or `metadata.materialSize` and never guessed) and `dataset_version`. A CBOM carries it as `scanoss:classicalStatus`, `scanoss:classicalFamily`, `scanoss:classicalDecidedBy`, `scanoss:classicalReason`, one `scanoss:classicalCitation` per source (`document, section <url>`), `scanoss:classicalMissing` (comma-separated) and `scanoss:classicalDatasetVersion`; like the PQC properties, a CBOM converted from an older report is assessed again |
 | `file_path` | For dependency findings, path relative to the dependency root; use `dependency_info` for artifact identity |
+
+### NIST Dates
+
+A vulnerable asset carries NIST's dates of December 30, 2026 for its own curve or
+key size, in the `deadlines` entry whose `source` is `NIST Transition Timelines`.
+Each year is the last one before the change: `disallowed_after: 2027` means
+disallowed from January 1, 2028. `pqc.nist` says how to read the entry. It is
+optional, and new in format `1.13`; a `1.12` report may already carry it. A reader that
+checks the version must be upgraded before it receives `1.13` reports.
+
+| Field | Meaning |
+|-------|---------|
+| `nist.status` | `approved` until the first year of the entry passes. `deprecated`: already, so the entry has no `deprecated_after`. `disallowed`: already, so the entry has no year. `undated`: NIST gives the algorithm or curve no date, such as X25519, so there is no entry. New values may appear |
+| `nist.basis` | `exact`: the asset's own curve or key size decides the dates. `inferred`: the asset does not state the facts in `missing`, and the dates are the earliest that could apply. Omitted when `undated` |
+| `nist.missing` | When `inferred`: `curve`, `key_bits`, `dh_group`, `operation` or `identity` |
+| `nist.url` | NIST's page. The citation is in the entry. Omitted when `undated` |
+
+Read `nist.status` before `deadline`: for an algorithm NIST disallows already,
+`deadline` is the CNSA 2.0 year. A vulnerable asset without `nist` comes from an
+older report, and its `NIST IR 8547` dates (2030 and 2035) are superseded.
+`convert` and `cbom` date such a report again.
+
+| Asset | `deadline` | NIST entry | `nist` |
+|-------|------------|------------|--------|
+| ECDSA P-256 | 2027 | `disallowed_after: 2027` | `deprecated`, `exact` |
+| ECDSA P-384 | 2028 | `deprecated_after: 2028`, `disallowed_after: 2032` | `approved`, `exact` |
+| ECDSA, curve unknown | 2027 | `disallowed_after: 2027` | `deprecated`, `inferred`, `missing: ["curve"]` |
+| RSA, 2048 bits | 2028 | `deprecated_after: 2028`, `disallowed_after: 2032` | `approved`, `exact` |
+| `TLS_RSA_WITH_AES_128_GCM_SHA256` | 2030 (CNSA 2.0) | no year | `disallowed`, `exact` |
+| X25519 | 2030 (CNSA 2.0) | none | `undated` |
+
+A CBOM writes them as `scanoss:pqcNISTDeprecatedAfter`,
+`scanoss:pqcNISTDisallowedAfter`, `scanoss:pqcNISTCitation`,
+`scanoss:pqcNISTStatus`, `scanoss:pqcNISTBasis`, `scanoss:pqcNISTMissing`
+(comma-separated) and `scanoss:pqcNISTURL`, each only when it has a value.
+
+A component groups the findings of one algorithm name, so its findings can have
+different curves or key sizes. When at least one is `vulnerable`, its `scanoss:pqc*`
+properties are those of one finding: the one with the soonest NIST dates, and of those
+the one with the most missing facts, whatever the order of the findings.
+
+When the `pqc` block of another finding differs from that one in anything but
+`dataset_version`, or is absent, those properties do not hold for every
+finding. ECDSA P-256 with P-384 is such a group, by its dates, and so is ECDSA P-256
+with ECDH P-256, by its family. ECDSA P-384 with P-521 is not: their blocks are equal.
+The component then differs in three ways:
+
+- `scanoss:pqcDateScope` is `soonest-in-group`.
+- `scanoss:pqcDateParameter` is the curve or key size that gives those dates, as the
+  finding states it, such as `P-256`. It is optional: it is absent when the curve or
+  key size is unknown, and when the dates do not depend on one, as for RSA key
+  transport. It is never a digest size, such as the 512 of ECDSA-SHA512. When several
+  findings have exactly those dates, it names one of them.
+- What states one parameter for the whole component is left out:
+  `parameterSetIdentifier`, `scanoss:curve`, and an OID that stands for one parameter
+  set, such as AES-256-GCM's.
+
+A group without a vulnerable finding, such as DES beside AES, has no dates to compare.
+Its `scanoss:pqc*` properties are those of its first finding in the report, like its
+other fields, and it has none of these differences.
+
+Read the dates of each finding in the scan report. Every other field describes the
+group as before, `scanoss:classical*` included.
 
 ### Related Material Followed From Random Draws
 
@@ -114,7 +177,7 @@ When the scan builds a call graph (`--export-callgraph`, `--export-graph-fragmen
 
 ### Public Go Contract
 
-Go consumers can import `github.com/scanoss/reach/cryptoreach/schema` to read or write the interim report without importing implementation packages. `InterimFormatVersion` is currently `"1.12"`.
+Go consumers can import `github.com/scanoss/reach/cryptoreach/schema` to read or write the interim report without importing implementation packages. `InterimFormatVersion` is currently `"1.13"`.
 
 The report always emits `version`, `tool`, and `findings`. `rules` is a value field and currently emits as `{}` when empty. The top-level `rules` block names the ruleset a scan used (`source`, `name`, `version`, `checksum_sha256`); for a remote ruleset, `checksum_sha256` identifies the ruleset release, and the block also carries `lease` with `expires_at` and `signing_key_id` (v1.9+) (see [Remote rulesets](REMOTE_RULESETS.md)); every other report omits `lease`. `skipped_cards` (v1.10+) counts the cards the scan could not read and left out, each also logged as a warning; it is omitted when none. Findings always emit `file_path`, `language`, and `cryptographic_assets`. Assets always emit `match`, `rules`, `status`, and `metadata`; `start_line`, `end_line`, `origin`, `config_entry`, `start_col`, `end_col`, `parameter_conditions`, `conditioned_value`, `terminal_start_col`, `terminal_end_col`, `oid`, `finding_id`, `occurrence_key`, `source`, `dependency_info`, and direct `purl` are omitted when empty, and a scan writes `start_line` and `end_line` (at least 1) on every asset whose `origin` is not `config`. Rules always emit `id`, `message`, and `severity`; `version` is omitted when empty. Dependency metadata always emits `module` and `version` when present.
 

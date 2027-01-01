@@ -58,6 +58,18 @@ type AggregatedAsset struct {
 	// use must not hide behind a 3072-bit one.
 	Classical *entities.ClassicalAssessment
 
+	// PQC is the post-quantum classification with the soonest NIST dates among
+	// the grouped assets, and soonest the assets that have it. PQCMixed is set
+	// when another asset has a different one; PQCParameter is then the curve or
+	// key size that gives these dates, if one does. Like the key size above,
+	// the curve is not part of the aggregation key, so a P-256 use must not
+	// hide behind a P-384 one. A group without a vulnerable asset has no dates:
+	// PQC is then that of ReferenceAsset and PQCMixed is not set.
+	PQC          *entities.PQCClassification
+	PQCMixed     bool
+	PQCParameter string
+	soonest      []*entities.CryptographicAsset
+
 	// ReferenceFinding holds one representative finding for context
 	ReferenceFinding *entities.Finding
 }
@@ -142,6 +154,7 @@ func (a *Aggregator) AggregateResolvedAssets(report *oid.ResolvedReport) ([]Aggr
 func (a *Aggregator) aggregateFindings(findings []entities.Finding) ([]AggregatedAsset, error) {
 	// Map to group assets by their unique key
 	assetMap := make(map[string]*AggregatedAsset)
+	var refresher pqc.Refresher
 
 	// Iterate through all findings and assets
 	for i := range findings {
@@ -160,6 +173,8 @@ func (a *Aggregator) aggregateFindings(findings []entities.Finding) ([]Aggregate
 			assetName := a.getAssetKey(asset)
 			assetKey := a.getAggregationKey(asset, finding.FilePath)
 
+			classification := refresher.Current(asset)
+
 			// Create or retrieve aggregated asset
 			aggregated, exists := assetMap[assetKey]
 			if !exists {
@@ -170,6 +185,7 @@ func (a *Aggregator) aggregateFindings(findings []entities.Finding) ([]Aggregate
 					Identities:       []AssetIdentity{},
 					ReferenceAsset:   asset,
 					ReferenceFinding: finding,
+					PQC:              classification,
 				}
 				assetMap[assetKey] = aggregated
 			}
@@ -198,17 +214,49 @@ func (a *Aggregator) aggregateFindings(findings []entities.Finding) ([]Aggregate
 			// Merge this asset's crypto function into the group (deduped).
 			a.addCryptoFunctionIfNew(aggregated, asset)
 
-			aggregated.Classical = pqc.WorseClassical(aggregated.Classical, pqc.CurrentClassical(asset))
+			aggregated.addPQC(classification, asset)
+			aggregated.Classical = pqc.WorseClassical(aggregated.Classical, refresher.CurrentClassical(asset))
 		}
 	}
 
 	// Convert map to slice
 	result := make([]AggregatedAsset, 0, len(assetMap))
 	for _, aggregated := range assetMap {
+		aggregated.finishPQC(&refresher)
 		result = append(result, *aggregated)
 	}
 
 	return result, nil
+}
+
+// addPQC keeps the soonest classification of the group.
+func (g *AggregatedAsset) addPQC(c *entities.PQCClassification, asset *entities.CryptographicAsset) {
+	g.PQCMixed = g.PQCMixed || !pqc.Same(g.PQC, c)
+	switch order := pqc.CompareSoonest(c, g.PQC); {
+	case order < 0:
+		g.PQC, g.soonest = c, []*entities.CryptographicAsset{asset}
+	case order == 0:
+		g.soonest = append(g.soonest, asset)
+	}
+}
+
+// finishPQC completes the classification once the group has all its findings.
+// Without a vulnerable one there is no date to compare, so the group keeps the
+// classification of its first finding, as it does its other fields. Of several
+// findings with the soonest dates, the parameter that sorts first is named, so
+// that the order of the findings never decides.
+func (g *AggregatedAsset) finishPQC(refresher *pqc.Refresher) {
+	if !pqc.Dated(g.PQC) {
+		g.PQC, g.PQCMixed = refresher.Current(g.ReferenceAsset), false
+	}
+	if !g.PQCMixed {
+		return
+	}
+	for i, asset := range g.soonest {
+		if parameter := refresher.DateParameter(asset, g.PQC); i == 0 || parameter < g.PQCParameter {
+			g.PQCParameter = parameter
+		}
+	}
 }
 
 // getAggregationKey scopes serial-less certificate identities to their source

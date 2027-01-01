@@ -11,10 +11,11 @@
   ],
   "properties": {
     "version": {
-      "const": "1.12",
+      "const": "1.13",
       "type": "string",
-      "description": "Version of the interim report schema (e.g., \"1.12\")",
+      "description": "Version of the interim report schema (e.g., \"1.13\")",
       "examples": [
+        "1.13",
         "1.12",
         "1.11",
         "1.10",
@@ -498,18 +499,51 @@
         },
         "deadline": {
           "type": "integer",
-          "description": "Earliest year any source sets for the family: the worst case."
+          "description": "Earliest year any source in deadlines sets. For an asset NIST disallows already it is another source's year, so read nist.status first. It is an inferred date when nist.basis is inferred and the year is NIST's."
         },
         "deadlines": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/PQCDeadline"
           },
-          "description": "One cited schedule per source that dates the family."
+          "description": "One cited schedule per source that dates the asset, by its own curve or key size, the soonest first."
+        },
+        "nist": {
+          "$ref": "#/definitions/PQCNISTStatus",
+          "description": "How to read NIST's entry in deadlines (v1.13+; a 1.12 report may already carry it). Optional: written on a vulnerable asset from PQC dataset 1.9.0 on. A vulnerable asset without it has no certain NIST date: the ones it may carry are the superseded dates of its family."
         },
         "dataset_version": {
           "type": "string",
           "description": "PQC dataset version that produced the classification."
+        }
+      }
+    },
+    "PQCNISTStatus": {
+      "type": "object",
+      "description": "What NIST says today about new use of the asset's own algorithm, curve and key size.",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "description": "approved: until the first year of NIST's entry passes. deprecated: already, so the entry has no deprecated_after. disallowed: already, so the entry has no year. undated: NIST gives the algorithm or curve no date (X25519), so there is no NIST entry. New values may appear."
+        },
+        "basis": {
+          "type": "string",
+          "description": "exact: the asset's own curve or key size decides the dates. inferred: the asset does not state the facts in missing, and the dates are the earliest that could apply. Absent when undated."
+        },
+        "missing": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "When inferred, the facts the asset does not state: curve, key_bits, dh_group, operation or identity."
+        },
+        "url": {
+          "type": "string",
+          "description": "NIST's page with the dates; the citation is in NIST's entry. Absent when undated."
         }
       }
     },
@@ -588,19 +622,19 @@
       "properties": {
         "source": {
           "type": "string",
-          "description": "The document that sets the schedule, such as NIST IR 8547 or CNSA 2.0."
+          "description": "The document that sets the schedule, such as NIST Transition Timelines or CNSA 2.0. Reports from before PQC dataset 1.9.0 hold NIST IR 8547, which NIST has superseded."
         },
         "deprecated_after": {
           "type": "integer",
-          "description": "Year after which the source deprecates the family."
+          "description": "Last year before the source deprecates the asset's algorithm; absent when it sets none or it is deprecated already (see nist.status)."
         },
         "disallowed_after": {
           "type": "integer",
-          "description": "Year after which the source disallows the family."
+          "description": "Last year before the source disallows the asset's algorithm; absent when it sets none or it is disallowed already (see nist.status)."
         },
         "migrate_by": {
           "type": "integer",
-          "description": "Year by which the source requires migrating off the family."
+          "description": "Year by which the source requires migrating off the algorithm."
         },
         "citation": {
           "type": "string",
