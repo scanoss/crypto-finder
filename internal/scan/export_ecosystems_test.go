@@ -157,7 +157,7 @@ func TestMultiEcosystemExportMatchesItsSchema(t *testing.T) {
 		}
 		schema := "callgraph-schema.json"
 		if interned {
-			schema = "callgraph-schema-6.18.json"
+			schema = "callgraph-schema-6.19.json"
 		}
 		assertJSONMatchesSchema(t, filepath.Join("..", "..", "schemas", schema), outputPath)
 

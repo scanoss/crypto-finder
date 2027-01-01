@@ -108,8 +108,8 @@ github.com/sagikazarmark/locafero v0.11.0 h1:1iurJgmM9G3PA/I+wWYIOw/5SyBtxapeHDc
 github.com/sagikazarmark/locafero v0.11.0/go.mod h1:nVIGvgyzw595SUSUE6tvCp3YYTeHs15MvlmU87WwIik=
 github.com/scanoss/crypto-pqc-dataset v1.8.0 h1:iQQ/6MQ7XaR7PFrntXmOwvlK0TlVHwSFmHPf6M+spdA=
 github.com/scanoss/crypto-pqc-dataset v1.8.0/go.mod h1:QkPcncfWnmxBmC0mJ/QeXPgsPHLsQqfhqQ2kLJxx0pI=
-github.com/scanoss/reach v0.88.0 h1:t9r3d/yBeVeMAW4YtUzk1LuO1lT+C/Cn5lFtOlX5JeE=
-github.com/scanoss/reach v0.88.0/go.mod h1:iom4k/R5ZJUGyKWfkWbFg9VSBIcUTCb1mTtv8TiGRxo=
+github.com/scanoss/reach v0.89.0 h1:yC7kyTukR/Pbe67pCUKDls0rfUGUn/edNNwlRm9e2t8=
+github.com/scanoss/reach v0.89.0/go.mod h1:iom4k/R5ZJUGyKWfkWbFg9VSBIcUTCb1mTtv8TiGRxo=
 github.com/scanoss/scanoss.go v0.12.1-0.20261020065749-c1c6ba0935d6 h1:fsru5O7wvzRS1LkE+PRo6JOjZqc1riQuV4L5/VuwhsQ=
 github.com/scanoss/scanoss.go v0.12.1-0.20261020065749-c1c6ba0935d6/go.mod h1:zYblFKbV+2fpubZCLauFgOeJLKF8TflxlhevPdoe/GE=
 github.com/sergi/go-diff v1.2.0 h1:XU+rvMAioB0UC3q1MFrIQy4Vo5/4VsRDQQXHsEya6xQ=

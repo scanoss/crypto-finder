@@ -51,6 +51,8 @@ func servedFindingGraph(ctx *exportBuildContext, asset entities.CryptographicAss
 			log.Debug().Err(err).Str("finding_id", asset.FindingID).Msg("Served call chains are not chain frames; left out")
 			fg.CallChains = nil
 		}
+		// The server is not sent the application's conditions.
+		attachChainConditions(ctx, fg.CallChains, asset)
 	}
 	if len(served.Analysis) > 0 {
 		var analysis graphfrag.ExportFindingAnalysis

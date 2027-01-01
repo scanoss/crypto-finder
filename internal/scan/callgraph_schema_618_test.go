@@ -51,14 +51,15 @@ func schema618Export(t *testing.T) map[string]any {
 // the application through two dependencies carries the source around the call
 // that leads on, the first frame names the catalog entry that made it an
 // entry point, the call into a frame names its column, and a frame whose
-// file the scan cannot read says why. The export validates against the 6.18
-// schema, which rejects a malformed value of each new field.
+// file the scan cannot read says why. The export, restamped 6.18, validates
+// against the 6.18 schema, which rejects a malformed value of each new field.
 func TestCallgraphSchema618_ExcerptsOnEveryFrame(t *testing.T) {
 	t.Parallel()
 	document := schema618Export(t)
-	if got := document["schema_version"]; got != "6.18" {
-		t.Fatalf("schema_version = %v, want 6.18", got)
+	if got := document["schema_version"]; got != graphfrag.CallgraphInternedSchemaVersion {
+		t.Fatalf("schema_version = %v, want %s", got, graphfrag.CallgraphInternedSchemaVersion)
 	}
+	document["schema_version"] = "6.18"
 
 	var export graphfrag.CallgraphExport
 	raw, _ := json.Marshal(document)
@@ -116,6 +117,7 @@ func TestCallgraphSchema618_ExcerptsOnEveryFrame(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			mutated := schema618Export(t)
+			mutated["schema_version"] = "6.18"
 			if tc.key == "truncated" && !setFirst(mutated, nil, nil, "excerpt", map[string]any{"start_line": 1, "focus_line": 1, "lines": []any{"x"}, "truncated": true}) {
 				t.Fatal("export has no excerpt")
 			}

@@ -84,7 +84,7 @@ How the ruleset is cached and refreshed: [REMOTE_RULESETS.md](REMOTE_RULESETS.md
 | `--export-callgraph <file>` | — | Write the finding-centric call graph: call chains and a reachability verdict per finding |
 | `--export-callgraph-max-chains <n>` | `8` | Sampled call chains per finding (depth capped at 32) |
 | `--export-callgraph-entry-points` | off | Add the complete `crypto_entry_points` reverse-reachability index |
-| `--export-callgraph-interned-frames` | `true` | Schema `6.18` (interned frames); `=false` writes schema `6.14` (inlined frames) |
+| `--export-callgraph-interned-frames` | `true` | Schema `6.19` (interned frames); `=false` writes schema `6.14` (inlined frames) |
 | `--export-callgraph-project-reachability` | off | Without resolved dependencies, classify reachability against the target's own packages instead of `not_applicable`. Leave off when scanning a library on its own |
 | `--export-callgraph-format <fmt>` | `json` | Only `json` |
 | `--export-graph-fragment <file>` | — | Write the reusable structural graph fragment (input for `annotate`) |
