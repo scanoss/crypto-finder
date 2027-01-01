@@ -77,11 +77,13 @@ func classify(r *Refresher, mined *entities.PQCClassification, f finding) *entit
 // Sooner returns the classification whose NIST dates come first, a when they
 // come together: what NIST disallows already, then the earliest year, an exact
 // date before an inferred one of the same year. Only vulnerable assets have
-// dates, so a stands unless both are.
+// dates, so one comes before any other, and a stands when neither is.
 func Sooner(a, b *entities.PQCClassification) *entities.PQCClassification {
-	vulnerable := string(pqcdataset.Vulnerable)
-	if a == nil || b == nil || a.Status != vulnerable || b.Status != vulnerable {
+	if !vulnerable(b) {
 		return a
+	}
+	if !vulnerable(a) {
+		return b
 	}
 	yearA, yearB := nistYear(a), nistYear(b)
 	if yearB < yearA || (yearB == yearA && inferred(a) && !inferred(b)) {
@@ -112,6 +114,10 @@ func nistYear(c *entities.PQCClassification) int {
 		}
 	}
 	return never
+}
+
+func vulnerable(c *entities.PQCClassification) bool {
+	return c != nil && c.Status == string(pqcdataset.Vulnerable)
 }
 
 func inferred(c *entities.PQCClassification) bool {

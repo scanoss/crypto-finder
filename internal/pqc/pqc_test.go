@@ -216,7 +216,12 @@ func TestSooner(t *testing.T) {
 		}
 	}
 	hybrid := classified(map[string]string{"algorithmName": "X25519MLKEM768"})
-	if Sooner(hybrid, order[0]) != hybrid || Sooner(nil, order[0]) != nil || Sooner(order[0], nil) != order[0] {
-		t.Error("an asset without dates was replaced or won")
+	for _, undated := range []*entities.PQCClassification{nil, hybrid} {
+		if last := order[len(order)-1]; Sooner(undated, last) != last || Sooner(last, undated) != last {
+			t.Errorf("%+v comes before a vulnerable asset", undated)
+		}
+	}
+	if Sooner(hybrid, nil) != hybrid || Sooner(nil, hybrid) != nil {
+		t.Error("the first asset does not stand when neither has dates")
 	}
 }
