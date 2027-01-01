@@ -52,7 +52,7 @@ func TestReportSchemaOriginAndLines(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			report := `{"version":"1.12","tool":{"name":"crypto-finder","version":"test"},"findings":[{"file_path":"f","language":"go","cryptographic_assets":[` + tc.asset + `]}]}`
+			report := `{"version":"1.13","tool":{"name":"crypto-finder","version":"test"},"findings":[{"file_path":"f","language":"go","cryptographic_assets":[` + tc.asset + `]}]}`
 			result, err := gojsonschema.Validate(gojsonschema.NewReferenceLoader("file://"+schemaPath), gojsonschema.NewStringLoader(report))
 			if err != nil {
 				t.Fatalf("validate: %v", err)

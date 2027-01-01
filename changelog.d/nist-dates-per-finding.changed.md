@@ -7,9 +7,10 @@
 - The new optional `pqc.nist` object says how to read those dates: `status`
   (`approved`, `deprecated` or `disallowed` already, or `undated`, as X25519 is),
   `basis` (`exact`, or `inferred` with the unknown facts in `missing`) and `url`,
-  NIST's page. The report format stays `1.12`, but a validator that refuses
-  unknown fields needs the new `schemas/interim-report-schema.json`. Read
-  `nist.status` before `deadline`: what NIST disallows already has no NIST year.
+  NIST's page. The report format is now `1.13`. Upgrade readers that check the
+  version, and validators that use `schemas/interim-report-schema.json`, before they
+  receive `1.13` reports. Reports of older formats are still read. Read `nist.status`
+  before `deadline`: what NIST disallows already has no NIST year.
 - A CBOM carries the same as `scanoss:pqcNISTStatus`, `scanoss:pqcNISTBasis`,
   `scanoss:pqcNISTMissing` and `scanoss:pqcNISTURL`, beside the existing
   properties. `convert` and `cbom` date older reports again.
@@ -22,6 +23,6 @@
   dates, when one does. A component without a vulnerable finding has no dates and
   gets none of this.
 - The PQC dataset is crypto-pqc-dataset v1.9.0 (`github.com/scanoss/reach`
-  v0.90.0). A TLS finding that states a suite, curve or key size is no longer
+  v0.91.0). A TLS finding that states a suite, curve or key size is no longer
   classified by its library's default groups, and one that states only a cipher
   suite is now classified by that suite.

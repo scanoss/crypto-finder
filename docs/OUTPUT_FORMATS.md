@@ -5,7 +5,7 @@ your consumer needs, then read its section.
 
 | File | Written by | Schema version today | Read it for |
 |---|---|---|---|
-| [Interim JSON](#interim-json-format) | `scan` (default), `scan --output`, `annotate --findings-output` | `1.12` (`cryptoreach/schema`, `schemas/`) | Every finding with its metadata |
+| [Interim JSON](#interim-json-format) | `scan` (default), `scan --output`, `annotate --findings-output` | `1.13` (`cryptoreach/schema`, `schemas/`) | Every finding with its metadata |
 | [Call graph export](#call-graph-export) | `scan --export-callgraph` | `6.19` interned (`6.14` with `--export-callgraph-interned-frames=false`) | Call chains and a reachability verdict per finding |
 | [Graph fragment](#graph-fragment-export) | `scan --export-graph-fragment` | `graph-fragment-1.43` | The reusable structural graph, input of `annotate` |
 | [CycloneDX CBOM](#cyclonedx-cbom-format) | `scan --format cyclonedx`, `convert`, `cbom` | CycloneDX 1.7, or 1.6 with `--format cyclonedx16` | A standard inventory for other tools |
@@ -23,7 +23,7 @@ The interim report is the primary findings artifact. It contains finding metadat
 
 ```json
 {
-  "version": "1.5",
+  "version": "1.13",
   "tool": {
     "name": "crypto-finder",
     "version": "0.1.0"
@@ -73,7 +73,7 @@ The interim report is the primary findings artifact. It contains finding metadat
 
 | Field | Description |
 |-------|-------------|
-| `version` | Format version (currently "1.5") |
+| `version` | Format version (currently "1.13") |
 | `tool.name` | Scanner used (crypto-finder) |
 | `tool.version` | Scanner version |
 | `findings` | Array of file-level findings |
@@ -114,7 +114,8 @@ A vulnerable asset carries NIST's dates of December 30, 2026 for its own curve o
 key size, in the `deadlines` entry whose `source` is `NIST Transition Timelines`.
 Each year is the last one before the change: `disallowed_after: 2027` means
 disallowed from January 1, 2028. `pqc.nist` says how to read the entry. It is
-optional, and was added without a format version change.
+optional, and new in format `1.13`; a `1.12` report may already carry it. A reader that
+checks the version must be upgraded before it receives `1.13` reports.
 
 | Field | Meaning |
 |-------|---------|
@@ -176,7 +177,7 @@ When the scan builds a call graph (`--export-callgraph`, `--export-graph-fragmen
 
 ### Public Go Contract
 
-Go consumers can import `github.com/scanoss/reach/cryptoreach/schema` to read or write the interim report without importing implementation packages. `InterimFormatVersion` is currently `"1.12"`.
+Go consumers can import `github.com/scanoss/reach/cryptoreach/schema` to read or write the interim report without importing implementation packages. `InterimFormatVersion` is currently `"1.13"`.
 
 The report always emits `version`, `tool`, and `findings`. `rules` is a value field and currently emits as `{}` when empty. The top-level `rules` block names the ruleset a scan used (`source`, `name`, `version`, `checksum_sha256`); for a remote ruleset, `checksum_sha256` identifies the ruleset release, and the block also carries `lease` with `expires_at` and `signing_key_id` (v1.9+) (see [Remote rulesets](REMOTE_RULESETS.md)); every other report omits `lease`. `skipped_cards` (v1.10+) counts the cards the scan could not read and left out, each also logged as a warning; it is omitted when none. Findings always emit `file_path`, `language`, and `cryptographic_assets`. Assets always emit `match`, `rules`, `status`, and `metadata`; `start_line`, `end_line`, `origin`, `config_entry`, `start_col`, `end_col`, `parameter_conditions`, `conditioned_value`, `terminal_start_col`, `terminal_end_col`, `oid`, `finding_id`, `occurrence_key`, `source`, `dependency_info`, and direct `purl` are omitted when empty, and a scan writes `start_line` and `end_line` (at least 1) on every asset whose `origin` is not `config`. Rules always emit `id`, `message`, and `severity`; `version` is omitted when empty. Dependency metadata always emits `module` and `version` when present.
 

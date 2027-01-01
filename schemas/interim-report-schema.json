@@ -11,10 +11,11 @@
   ],
   "properties": {
     "version": {
-      "const": "1.12",
+      "const": "1.13",
       "type": "string",
-      "description": "Version of the interim report schema (e.g., \"1.12\")",
+      "description": "Version of the interim report schema (e.g., \"1.13\")",
       "examples": [
+        "1.13",
         "1.12",
         "1.11",
         "1.10",
@@ -509,7 +510,7 @@
         },
         "nist": {
           "$ref": "#/definitions/PQCNISTStatus",
-          "description": "How to read NIST's entry in deadlines. Optional: written on a vulnerable asset from PQC dataset 1.9.0 on. A vulnerable asset without it has no certain NIST date: the ones it may carry are the superseded dates of its family."
+          "description": "How to read NIST's entry in deadlines (v1.13+; a 1.12 report may already carry it). Optional: written on a vulnerable asset from PQC dataset 1.9.0 on. A vulnerable asset without it has no certain NIST date: the ones it may carry are the superseded dates of its family."
         },
         "dataset_version": {
           "type": "string",
