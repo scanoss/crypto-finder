@@ -21,6 +21,7 @@ package pqc
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -55,14 +56,19 @@ type finding struct {
 }
 
 func findingOf(asset *entities.CryptographicAsset) finding {
-	f := finding{fields: asset.Metadata, purl: asset.PURL}
-	if data, err := json.Marshal(asset.Metadata); err == nil { // a map of strings always encodes
-		f.metadata = data
-	}
+	f := finding{fields: asset.Metadata, metadata: encode(asset.Metadata), purl: asset.PURL}
 	if d := asset.DependencyInfo; d != nil {
 		f.library = &reachpqc.Dependency{Module: d.Module, Version: d.Version, Purl: d.PURL}
 	}
 	return f
+}
+
+func encode(fields map[string]string) json.RawMessage {
+	data, err := json.Marshal(fields)
+	if err != nil { // a map of strings always encodes
+		return nil
+	}
+	return data
 }
 
 // classify is Current for a finding that carries the block mined. One that
@@ -150,17 +156,58 @@ func nistYears(c *entities.PQCClassification) (first, last int) {
 	return never, never
 }
 
-// SameDates reports whether what one classification says about dates holds for
-// the other too: status, NIST years and status, basis and missing facts.
-func SameDates(a, b *entities.PQCClassification) bool {
+// Same reports whether two classifications say the same, whichever dataset
+// versions they come from.
+func Same(a, b *entities.PQCClassification) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	nistA, nistB := nistOf(a), nistOf(b)
-	firstA, lastA := nistYears(a)
-	firstB, lastB := nistYears(b)
-	return a.Status == b.Status && firstA == firstB && lastA == lastB &&
-		nistA.Status == nistB.Status && nistA.Basis == nistB.Basis && slices.Equal(nistA.Missing, nistB.Missing)
+	x, y := *a, *b
+	x.DatasetVersion, y.DatasetVersion = "", ""
+	return CompareSoonest(&x, &y) == 0
+}
+
+// parameterFields state an asset's curve, key size or parameter set.
+var parameterFields = []string{
+	"ellipticCurve", "materialCurve", "curve", "keyLength", "materialSize", "algorithmParameterSetIdentifier",
+}
+
+// DateParameter returns the curve or key size that gives an asset its
+// classification c, as the asset states it. It is empty when none does: the
+// curve or size is unknown, or the dates do not depend on it, as on RSA key
+// transport. So it never is the digest size in a parameter set.
+func (r *Refresher) DateParameter(asset *entities.CryptographicAsset, c *entities.PQCClassification) string {
+	return dateParameter(r, c, findingOf(asset))
+}
+
+func dateParameter(r *Refresher, c *entities.PQCClassification, f finding) string {
+	if c == nil {
+		return ""
+	}
+	missing := nistOf(c).Missing
+	if slices.Contains(missing, string(pqcdataset.FactCurve)) || slices.Contains(missing, string(pqcdataset.FactKeyBits)) {
+		return ""
+	}
+	stated := f.fields
+	with := func(field string) *entities.PQCClassification {
+		f.fields = maps.Clone(stated)
+		for _, other := range parameterFields {
+			if other != field {
+				delete(f.fields, other)
+			}
+		}
+		f.metadata = encode(f.fields)
+		return classify(r, nil, f)
+	}
+	if Same(with(""), c) {
+		return ""
+	}
+	for _, field := range parameterFields {
+		if value := strings.TrimSpace(stated[field]); value != "" && Same(with(field), c) {
+			return value
+		}
+	}
+	return ""
 }
 
 // nistOf is a classification's NIST block, empty when it has none.

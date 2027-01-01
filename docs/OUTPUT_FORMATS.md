@@ -147,20 +147,25 @@ different curves or key sizes. Its `scanoss:pqc*` properties are then those of o
 finding: the one with the soonest NIST dates, and of those the one with the most
 missing facts, whatever the order of the findings.
 
-When that finding is `vulnerable` and another one has a different `status`, NIST
-year, NIST status, basis or missing facts, or no classification, those properties do
-not hold for every finding. The component then differs in three ways:
+When that finding is `vulnerable` and the `pqc` block of another one differs in
+anything but `dataset_version`, or is absent, those properties do not hold for every
+finding. ECDSA P-256 with P-384 is such a group, by its dates, and so is ECDSA P-256
+with ECDH P-256, by its family. ECDSA P-384 with P-521 is not: their blocks are equal.
+The component then differs in three ways:
 
 - `scanoss:pqcDateScope` is `soonest-in-group`.
-- `scanoss:pqcDateParameter` is the curve, or else the key size or parameter set, of
-  the finding the dates come from, such as `P-256`. It is left out when that finding
-  states none. When several findings have exactly those dates, it names one of them.
+- `scanoss:pqcDateParameter` is the curve or key size that gives those dates, as the
+  finding states it, such as `P-256`. It is optional: it is absent when the curve or
+  key size is unknown, and when the dates do not depend on one, as for RSA key
+  transport. It is never a digest size, such as the 512 of ECDSA-SHA512. When several
+  findings have exactly those dates, it names one of them.
 - What states one parameter for the whole component is left out:
   `parameterSetIdentifier`, `scanoss:curve`, and an OID that stands for one parameter
   set, such as AES-256-GCM's.
 
 A group without a vulnerable finding, such as a `hybrid` one beside an `unassessed`
-one, has no dates and is written without these changes.
+one, has no dates. Its `scanoss:pqc*` properties are still those of one finding, but it
+has neither property and keeps its parameter set.
 
 Read the dates of each finding in the scan report. Every other field describes the
 group as before, `scanoss:classical*` included.

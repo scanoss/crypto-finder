@@ -70,16 +70,37 @@ func TestGroupedComponent(t *testing.T) {
 	// No dates, so no marker, and the component keeps its parameter set.
 	unknown, hybrid := exchange("", ""), exchange("X25519MLKEM768", "")
 	unknown["algorithmParameterSetIdentifier"], hybrid["algorithmParameterSetIdentifier"] = "512", "768"
+	eddsa := finding("EC", "EdDSA", "ellipticCurve", "Ed25519", "algorithmParameterSetIdentifier", "Ed25519", "operation", "keygen")
+	ecP256 := finding("EC", "ECDSA", "ellipticCurve", "P-256", "algorithmParameterSetIdentifier", "P-256", "operation", "keygen")
+	ecP384 := finding("EC", "ECDSA", "ellipticCurve", "P-384", "algorithmParameterSetIdentifier", "P-384", "operation", "sign")
+	agree := finding("EC", "ECDH", "algorithmPrimitive", "key-agree", "ellipticCurve", "nist/P-256", "operation", "generate")
+	signP256 := finding("EC", "ECDSA", "ellipticCurve", "nist/P-256", "operation", "sign")
+	rsaKey := func(bits string) map[string]string {
+		return finding("RSA", "RSASSA-PKCS1", "keyLength", bits, "algorithmParameterSetIdentifier", bits, "operation", "keygen")
+	}
+	transport := finding("RSA", "RSAES-PKCS1", "algorithmPrimitive", "pke", "operation", "encrypt")
+	sha512 := func(more ...string) map[string]string {
+		return finding("ECDSA-SHA512", "ECDSA", append([]string{"algorithmParameterSetIdentifier", "512"}, more...)...)
+	}
 	const rsaSHA256 = "1.2.840.113549.1.1.11"
 
 	for name, tc := range map[string]groupCase{
 		"P-256 with P-384":             {findings: []map[string]string{ecdsa("P-256"), ecdsa("P-384", "operation", "verify")}, mixed: true, parameter: "P-256"},
 		"three curves":                 {findings: []map[string]string{ecdsa("P-256"), ecdsa("P-384"), ecdsa("P-521")}, mixed: true, parameter: "P-256"},
+		"two curves tie":               {findings: []map[string]string{ecdsa("P-224"), ecdsa("P-256"), ecdsa("P-384")}, mixed: true, parameter: "P-224"},
 		"equal dates, other curves":    {findings: []map[string]string{ecdsa("P-384"), ecdsa("P-521")}},
 		"RSA 1024 with 2048":           {findings: []map[string]string{rsa("1024", "sign"), rsa("2048", "verify")}, mixed: true, parameter: "1024", oid: rsaSHA256},
 		"three RSA sizes":              {findings: []map[string]string{rsa("1024", "sign"), rsa("2048", "verify"), rsa("4096", "keygen")}, mixed: true, parameter: "1024", oid: rsaSHA256},
 		"inferred with exact":          {findings: []map[string]string{ecdsa(""), ecdsa("P-256")}, mixed: true},
 		"inferred, exact and later":    {findings: []map[string]string{ecdsa(""), ecdsa("P-256"), ecdsa("P-384")}, mixed: true},
+		"RSA 2048 with 3072":           {findings: []map[string]string{rsa("2048", "sign"), rsa("3072", "verify")}, oid: rsaSHA256},
+		"EdDSA with ECDSA":             {findings: []map[string]string{ecP256, eddsa}, mixed: true, parameter: "P-256"},
+		"EdDSA, ECDSA and later":       {findings: []map[string]string{ecP256, eddsa, ecP384}, mixed: true, parameter: "P-256"},
+		"RSA key with transport":       {findings: []map[string]string{transport, rsaKey("1024")}, mixed: true},
+		"RSA key, transport and later": {findings: []map[string]string{transport, rsaKey("1024"), rsaKey("2048")}, mixed: true},
+		"equal dates, other family":    {findings: []map[string]string{agree, signP256}, mixed: true, parameter: "nist/P-256"},
+		"other family and later":       {findings: []map[string]string{agree, signP256, ecP384}, mixed: true, parameter: "nist/P-256"},
+		"digest size, unknown curve":   {findings: []map[string]string{sha512(), sha512("ellipticCurve", "nist/P-521")}, mixed: true, oid: "1.2.840.10045.4.3.4"},
 		"missing facts":                {findings: []map[string]string{pkcs1, verify}, mixed: true},
 		"dated with undated":           {findings: []map[string]string{exchange("ECDH", "P-384"), exchange("ECDH", "X25519")}, mixed: true, parameter: "P-384"},
 		"dated, hybrid, unclassified":  {findings: []map[string]string{exchange("ECDH", "P-384"), exchange("", ""), exchange("X25519MLKEM768", "")}, mixed: true, parameter: "P-384"},
@@ -210,20 +231,6 @@ func orders[T any](items []T) [][]T {
 		}
 	}
 	return all
-}
-
-// Two findings with the same dates and different curves are named by the
-// curve that sorts first, in either order.
-func TestEqualDatesNameOneParameter(t *testing.T) {
-	t.Parallel()
-	c := &entities.PQCClassification{Status: "vulnerable"}
-	for _, order := range orders([]string{"P-224", "P-256"}) {
-		group := AggregatedAsset{PQC: c, PQCParameter: order[0]}
-		group.addPQC(c, order[1])
-		if group.PQCParameter != "P-224" || group.PQCMixed {
-			t.Errorf("%v: parameter %q, mixed %t", order, group.PQCParameter, group.PQCMixed)
-		}
-	}
 }
 
 func TestOmitParameter(t *testing.T) {

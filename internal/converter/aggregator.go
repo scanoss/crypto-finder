@@ -18,7 +18,6 @@
 package converter
 
 import (
-	"cmp"
 	"sort"
 	"strings"
 
@@ -60,13 +59,15 @@ type AggregatedAsset struct {
 	Classical *entities.ClassicalAssessment
 
 	// PQC is the post-quantum classification with the soonest NIST dates among
-	// the grouped assets, and PQCParameter the curve, key size or parameter set
-	// of the asset it comes from. PQCMixed is set when it does not hold for
-	// every asset. Like the key size above, the curve is not part of the
-	// aggregation key, so a P-256 use must not hide behind a P-384 one.
+	// the grouped assets, and soonest the assets that have it. PQCMixed is set
+	// when another asset has a different one; PQCParameter is then the curve or
+	// key size that gives these dates, if one does. Like the key size above,
+	// the curve is not part of the aggregation key, so a P-256 use must not
+	// hide behind a P-384 one.
 	PQC          *entities.PQCClassification
-	PQCParameter string
 	PQCMixed     bool
+	PQCParameter string
+	soonest      []*entities.CryptographicAsset
 
 	// ReferenceFinding holds one representative finding for context
 	ReferenceFinding *entities.Finding
@@ -184,7 +185,6 @@ func (a *Aggregator) aggregateFindings(findings []entities.Finding) ([]Aggregate
 					ReferenceAsset:   asset,
 					ReferenceFinding: finding,
 					PQC:              classification,
-					PQCParameter:     parameterOf(asset),
 				}
 				assetMap[assetKey] = aggregated
 			}
@@ -213,7 +213,7 @@ func (a *Aggregator) aggregateFindings(findings []entities.Finding) ([]Aggregate
 			// Merge this asset's crypto function into the group (deduped).
 			a.addCryptoFunctionIfNew(aggregated, asset)
 
-			aggregated.addPQC(classification, parameterOf(asset))
+			aggregated.addPQC(classification, asset)
 			aggregated.Classical = pqc.WorseClassical(aggregated.Classical, refresher.CurrentClassical(asset))
 		}
 	}
@@ -221,32 +221,36 @@ func (a *Aggregator) aggregateFindings(findings []entities.Finding) ([]Aggregate
 	// Convert map to slice
 	result := make([]AggregatedAsset, 0, len(assetMap))
 	for _, aggregated := range assetMap {
+		aggregated.nameParameter(&refresher)
 		result = append(result, *aggregated)
 	}
 
 	return result, nil
 }
 
-// addPQC keeps the soonest classification of the group. Between equal ones the
-// parameter decides, so that the order of the findings never does.
-func (g *AggregatedAsset) addPQC(c *entities.PQCClassification, parameter string) {
-	g.PQCMixed = g.PQCMixed || !pqc.SameDates(g.PQC, c)
-	if cmp.Or(pqc.CompareSoonest(c, g.PQC), strings.Compare(parameter, g.PQCParameter)) < 0 {
-		g.PQC, g.PQCParameter = c, parameter
+// addPQC keeps the soonest classification of the group.
+func (g *AggregatedAsset) addPQC(c *entities.PQCClassification, asset *entities.CryptographicAsset) {
+	g.PQCMixed = g.PQCMixed || !pqc.Same(g.PQC, c)
+	switch order := pqc.CompareSoonest(c, g.PQC); {
+	case order < 0:
+		g.PQC, g.soonest = c, []*entities.CryptographicAsset{asset}
+	case order == 0:
+		g.soonest = append(g.soonest, asset)
 	}
 }
 
-// parameterOf is the curve an asset states, or else its key size or parameter
-// set. The parameter set comes last: on a signature it can be the hash size.
-func parameterOf(asset *entities.CryptographicAsset) string {
-	for _, field := range []string{
-		"ellipticCurve", "materialCurve", "curve", "keyLength", "materialSize", "algorithmParameterSetIdentifier",
-	} {
-		if value := strings.TrimSpace(asset.Metadata[field]); value != "" {
-			return value
+// nameParameter sets the parameter of a mixed group's dates. Of several
+// findings with the same dates, the parameter that sorts first is taken, so
+// that the order of the findings never decides.
+func (g *AggregatedAsset) nameParameter(refresher *pqc.Refresher) {
+	if !g.PQCMixed {
+		return
+	}
+	for i, asset := range g.soonest {
+		if parameter := refresher.DateParameter(asset, g.PQC); i == 0 || parameter < g.PQCParameter {
+			g.PQCParameter = parameter
 		}
 	}
-	return ""
 }
 
 // getAggregationKey scopes serial-less certificate identities to their source

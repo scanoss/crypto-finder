@@ -227,36 +227,59 @@ func TestCompareSoonest(t *testing.T) {
 }
 
 // Only what a classification says about dates makes a group mixed.
-func TestSameDates(t *testing.T) {
-	p384 := func() *entities.PQCClassification {
-		return classified(map[string]string{"algorithmFamily": "ECDSA", "ellipticCurve": "P-384"})
+func TestSame(t *testing.T) {
+	ecdsa := func(curve string) *entities.PQCClassification {
+		return classified(map[string]string{"algorithmFamily": "ECDSA", "ellipticCurve": curve})
+	}
+	rsa := func(bits string) *entities.PQCClassification {
+		return classified(map[string]string{"algorithmFamily": "RSASSA-PKCS1", "algorithmPrimitive": "signature", "keyLength": bits})
+	}
+	changed := func(change func(*entities.PQCClassification)) *entities.PQCClassification {
+		c := ecdsa("P-384")
+		change(c)
+		return c
 	}
 	for name, tc := range map[string]struct {
-		change func(*entities.PQCClassification)
-		same   bool
+		a, b *entities.PQCClassification
+		same bool
 	}{
-		"nothing":           {func(*entities.PQCClassification) {}, true},
-		"family":            {func(c *entities.PQCClassification) { c.Family = "x" }, true},
-		"dataset version":   {func(c *entities.PQCClassification) { c.DatasetVersion = "x" }, true},
-		"status":            {func(c *entities.PQCClassification) { c.Status = "x" }, false},
-		"first NIST year":   {func(c *entities.PQCClassification) { c.Deadlines[0].DeprecatedAfter++ }, false},
-		"last NIST year":    {func(c *entities.PQCClassification) { c.Deadlines[0].DisallowedAfter++ }, false},
-		"NIST status":       {func(c *entities.PQCClassification) { c.NIST.Status = "x" }, false},
-		"NIST basis":        {func(c *entities.PQCClassification) { c.NIST.Basis = "x" }, false},
-		"missing facts":     {func(c *entities.PQCClassification) { c.NIST.Missing = []string{"x"} }, false},
-		"no classification": {nil, false},
+		"no classifications": {nil, nil, true},
+		"one classification": {ecdsa("P-384"), nil, false},
+		"P-384 and P-521":    {ecdsa("P-384"), ecdsa("P-521"), true},
+		"P-256 and P-384":    {ecdsa("P-256"), ecdsa("P-384"), false},
+		"RSA 2048 and 3072":  {rsa("2048"), rsa("3072"), true},
+		"RSA 1024 and 2048":  {rsa("1024"), rsa("2048"), false},
+		"dataset version":    {ecdsa("P-384"), changed(func(c *entities.PQCClassification) { c.DatasetVersion = "x" }), true},
+		"family":             {ecdsa("P-384"), changed(func(c *entities.PQCClassification) { c.Family = "x" }), false},
+		"citation":           {ecdsa("P-384"), changed(func(c *entities.PQCClassification) { c.Deadlines[0].Citation = "x" }), false},
+		"CNSA 2.0 year":      {ecdsa("P-384"), changed(func(c *entities.PQCClassification) { c.Deadlines[1].MigrateBy++ }), false},
 	} {
-		var changed *entities.PQCClassification
-		if tc.change != nil {
-			changed = p384()
-			tc.change(changed)
-		}
-		if SameDates(p384(), changed) != tc.same || SameDates(changed, p384()) != tc.same {
-			t.Errorf("%s: SameDates is not %t", name, tc.same)
+		if Same(tc.a, tc.b) != tc.same || Same(tc.b, tc.a) != tc.same {
+			t.Errorf("%s: Same is not %t", name, tc.same)
 		}
 	}
-	if !SameDates(nil, nil) {
-		t.Error("two findings without a classification differ")
+}
+
+func TestDateParameter(t *testing.T) {
+	for name, tc := range map[string]struct {
+		metadata map[string]string
+		want     string
+	}{
+		"curve":                       {map[string]string{"algorithmFamily": "ECDSA", "ellipticCurve": "nist/P-256", "algorithmParameterSetIdentifier": "512"}, "nist/P-256"},
+		"curve in the parameter set":  {map[string]string{"algorithmFamily": "ECDSA", "algorithmParameterSetIdentifier": "P-256"}, "P-256"},
+		"digest size only":            {map[string]string{"algorithmName": "ECDSA-SHA512", "algorithmFamily": "ECDSA", "algorithmPrimitive": "signature", "algorithmParameterSetIdentifier": "512"}, ""},
+		"unknown curve":               {map[string]string{"algorithmFamily": "ECDSA"}, ""},
+		"RSA signature":               {map[string]string{"algorithmFamily": "RSASSA-PKCS1", "algorithmPrimitive": "signature", "keyLength": "1024"}, "1024"},
+		"RSA signature, unknown size": {map[string]string{"algorithmFamily": "RSASSA-PKCS1", "algorithmPrimitive": "signature"}, ""},
+		"RSA key transport":           {map[string]string{"algorithmFamily": "RSAES-PKCS1", "algorithmPrimitive": "pke", "keyLength": "2048"}, ""},
+		"no classification":           {map[string]string{"algorithmPrimitive": "signature"}, ""},
+	} {
+		var r Refresher
+		asset := &entities.CryptographicAsset{Metadata: tc.metadata}
+		asset.Metadata["assetType"] = "algorithm"
+		if got := r.DateParameter(asset, r.Current(asset)); got != tc.want {
+			t.Errorf("%s: parameter = %q, want %q", name, got, tc.want)
+		}
 	}
 }
 
