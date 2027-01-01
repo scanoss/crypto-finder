@@ -226,6 +226,40 @@ func TestCompareSoonest(t *testing.T) {
 	}
 }
 
+// Only what a classification says about dates makes a group mixed.
+func TestSameDates(t *testing.T) {
+	p384 := func() *entities.PQCClassification {
+		return classified(map[string]string{"algorithmFamily": "ECDSA", "ellipticCurve": "P-384"})
+	}
+	for name, tc := range map[string]struct {
+		change func(*entities.PQCClassification)
+		same   bool
+	}{
+		"nothing":           {func(*entities.PQCClassification) {}, true},
+		"family":            {func(c *entities.PQCClassification) { c.Family = "x" }, true},
+		"dataset version":   {func(c *entities.PQCClassification) { c.DatasetVersion = "x" }, true},
+		"status":            {func(c *entities.PQCClassification) { c.Status = "x" }, false},
+		"first NIST year":   {func(c *entities.PQCClassification) { c.Deadlines[0].DeprecatedAfter++ }, false},
+		"last NIST year":    {func(c *entities.PQCClassification) { c.Deadlines[0].DisallowedAfter++ }, false},
+		"NIST status":       {func(c *entities.PQCClassification) { c.NIST.Status = "x" }, false},
+		"NIST basis":        {func(c *entities.PQCClassification) { c.NIST.Basis = "x" }, false},
+		"missing facts":     {func(c *entities.PQCClassification) { c.NIST.Missing = []string{"x"} }, false},
+		"no classification": {nil, false},
+	} {
+		var changed *entities.PQCClassification
+		if tc.change != nil {
+			changed = p384()
+			tc.change(changed)
+		}
+		if SameDates(p384(), changed) != tc.same || SameDates(changed, p384()) != tc.same {
+			t.Errorf("%s: SameDates is not %t", name, tc.same)
+		}
+	}
+	if !SameDates(nil, nil) {
+		t.Error("two findings without a classification differ")
+	}
+}
+
 // Two classifications that differ in any field are never equal, or the one a
 // component shows would depend on the order of the findings.
 func TestCompareSoonestReadsEveryField(t *testing.T) {

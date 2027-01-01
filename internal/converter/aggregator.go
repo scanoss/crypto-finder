@@ -18,6 +18,7 @@
 package converter
 
 import (
+	"cmp"
 	"sort"
 	"strings"
 
@@ -49,8 +50,7 @@ type AggregatedAsset struct {
 	// ReferenceAsset's single value.
 	CryptoFunctions []string
 
-	// ReferenceAsset is the asset whose metadata the component shows, and PQC
-	// is its classification: both always come from the same finding.
+	// ReferenceAsset holds one representative asset for extracting common metadata
 	ReferenceAsset *entities.CryptographicAsset
 
 	// Classical is the most severe classical security assessment among the
@@ -59,14 +59,14 @@ type AggregatedAsset struct {
 	// use must not hide behind a 3072-bit one.
 	Classical *entities.ClassicalAssessment
 
-	// PQC is the classification with the soonest NIST dates among the grouped
-	// assets. Like the key size above, the curve is not part of the aggregation
-	// key, so a P-256 use must not hide behind a P-384 one.
-	PQC *entities.PQCClassification
-
-	// PQCVaries is set when the grouped assets have different dates, curves or
-	// key sizes, so that PQC does not apply to each of them.
-	PQCVaries bool
+	// PQC is the post-quantum classification with the soonest NIST dates among
+	// the grouped assets, and PQCParameter the curve, key size or parameter set
+	// of the asset it comes from. PQCMixed is set when it does not hold for
+	// every asset. Like the key size above, the curve is not part of the
+	// aggregation key, so a P-256 use must not hide behind a P-384 one.
+	PQC          *entities.PQCClassification
+	PQCParameter string
+	PQCMixed     bool
 
 	// ReferenceFinding holds one representative finding for context
 	ReferenceFinding *entities.Finding
@@ -150,64 +150,103 @@ func (a *Aggregator) AggregateResolvedAssets(report *oid.ResolvedReport) ([]Aggr
 }
 
 func (a *Aggregator) aggregateFindings(findings []entities.Finding) ([]AggregatedAsset, error) {
-	groups := make(map[string][]groupedAsset)
+	// Map to group assets by their unique key
+	assetMap := make(map[string]*AggregatedAsset)
 	var refresher pqc.Refresher
 
+	// Iterate through all findings and assets
 	for i := range findings {
 		finding := &findings[i]
+
 		for j := range finding.CryptographicAssets {
 			asset := &finding.CryptographicAssets[j]
-			if asset.Metadata["assetType"] == "" {
+
+			// Get the asset type
+			assetType, ok := asset.Metadata["assetType"]
+			if !ok || assetType == "" {
 				continue // Skip assets without type
 			}
-			key := a.getAggregationKey(asset, finding.FilePath)
-			groups[key] = append(groups[key], groupedAsset{finding: finding, asset: asset, pqc: refresher.Current(asset)})
+
+			// Generate the asset key (CDX component name) based on asset type
+			assetName := a.getAssetKey(asset)
+			assetKey := a.getAggregationKey(asset, finding.FilePath)
+
+			classification := refresher.Current(asset)
+
+			// Create or retrieve aggregated asset
+			aggregated, exists := assetMap[assetKey]
+			if !exists {
+				aggregated = &AggregatedAsset{
+					Name:             assetName,
+					AssetType:        assetType,
+					Occurrences:      []AssetOccurrence{},
+					Identities:       []AssetIdentity{},
+					ReferenceAsset:   asset,
+					ReferenceFinding: finding,
+					PQC:              classification,
+					PQCParameter:     parameterOf(asset),
+				}
+				assetMap[assetKey] = aggregated
+			}
+
+			// Add occurrence
+			// Collect all rule IDs from the asset's rules
+			ruleIDs := make([]string, len(asset.Rules))
+			for i, rule := range asset.Rules {
+				ruleIDs[i] = rule.ID
+			}
+
+			occurrence := AssetOccurrence{
+				FilePath:   finding.FilePath,
+				StartLine:  asset.StartLine,
+				EndLine:    asset.EndLine,
+				RuleIDs:    ruleIDs,
+				API:        asset.Metadata["api"],
+				Match:      asset.Match,
+				Dependency: dependencyOf(asset),
+			}
+			aggregated.Occurrences = append(aggregated.Occurrences, occurrence)
+
+			// Add identity if it's a new rule
+			a.addIdentityIfNew(aggregated, asset)
+
+			// Merge this asset's crypto function into the group (deduped).
+			a.addCryptoFunctionIfNew(aggregated, asset)
+
+			aggregated.addPQC(classification, parameterOf(asset))
+			aggregated.Classical = pqc.WorseClassical(aggregated.Classical, refresher.CurrentClassical(asset))
 		}
 	}
 
-	result := make([]AggregatedAsset, 0, len(groups))
-	for _, group := range groups {
-		mixed := a.orderMixedGroup(group)
-		aggregated := a.aggregateGroup(group, &refresher)
-		aggregated.PQCVaries = mixed && datesVary(group)
-		result = append(result, aggregated)
+	// Convert map to slice
+	result := make([]AggregatedAsset, 0, len(assetMap))
+	for _, aggregated := range assetMap {
+		result = append(result, *aggregated)
 	}
+
 	return result, nil
 }
 
-// aggregateGroup describes a group by its first asset and collects what the
-// others add.
-func (a *Aggregator) aggregateGroup(group []groupedAsset, refresher *pqc.Refresher) AggregatedAsset {
-	first := group[0]
-	aggregated := AggregatedAsset{
-		Name:             a.getAssetKey(first.asset),
-		AssetType:        first.asset.Metadata["assetType"],
-		Occurrences:      make([]AssetOccurrence, 0, len(group)),
-		Identities:       []AssetIdentity{},
-		ReferenceAsset:   first.asset,
-		ReferenceFinding: first.finding,
-		PQC:              first.pqc,
+// addPQC keeps the soonest classification of the group. Between equal ones the
+// parameter decides, so that the order of the findings never does.
+func (g *AggregatedAsset) addPQC(c *entities.PQCClassification, parameter string) {
+	g.PQCMixed = g.PQCMixed || !pqc.SameDates(g.PQC, c)
+	if cmp.Or(pqc.CompareSoonest(c, g.PQC), strings.Compare(parameter, g.PQCParameter)) < 0 {
+		g.PQC, g.PQCParameter = c, parameter
 	}
-	for _, member := range group {
-		asset := member.asset
-		ruleIDs := make([]string, len(asset.Rules))
-		for i, rule := range asset.Rules {
-			ruleIDs[i] = rule.ID
+}
+
+// parameterOf is the curve an asset states, or else its key size or parameter
+// set. The parameter set comes last: on a signature it can be the hash size.
+func parameterOf(asset *entities.CryptographicAsset) string {
+	for _, field := range []string{
+		"ellipticCurve", "materialCurve", "curve", "keyLength", "materialSize", "algorithmParameterSetIdentifier",
+	} {
+		if value := strings.TrimSpace(asset.Metadata[field]); value != "" {
+			return value
 		}
-		aggregated.Occurrences = append(aggregated.Occurrences, AssetOccurrence{
-			FilePath:   member.finding.FilePath,
-			StartLine:  asset.StartLine,
-			EndLine:    asset.EndLine,
-			RuleIDs:    ruleIDs,
-			API:        asset.Metadata["api"],
-			Match:      asset.Match,
-			Dependency: dependencyOf(asset),
-		})
-		a.addIdentityIfNew(&aggregated, asset)
-		a.addCryptoFunctionIfNew(&aggregated, asset)
-		aggregated.Classical = pqc.WorseClassical(aggregated.Classical, refresher.CurrentClassical(asset))
 	}
-	return aggregated
+	return ""
 }
 
 // getAggregationKey scopes serial-less certificate identities to their source

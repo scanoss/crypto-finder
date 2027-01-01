@@ -56,10 +56,11 @@ const (
 	scanossCertificateFingerprintPropertyName = "scanoss:certificateFingerprintSHA256"
 	scanossPublicKeyFingerprintPropertyName   = "scanoss:publicKeyFingerprintSHA256"
 
-	// Says that the component's PQC dates are the soonest of the findings it
-	// groups and do not apply to each of them.
-	scanossPQCDateScopePropertyName = "scanoss:pqcDateScope"
-	pqcDateScopeSoonest             = "soonest-in-group"
+	// On a component whose findings do not all have its PQC dates: that these
+	// are the soonest, and the curve or key size they belong to.
+	scanossPQCDateScopePropertyName     = "scanoss:pqcDateScope"
+	pqcDateScopeSoonest                 = "soonest-in-group"
+	scanossPQCDateParameterPropertyName = "scanoss:pqcDateParameter"
 )
 
 // Converter transforms interim reports to CycloneDX BOM format.
@@ -269,9 +270,7 @@ func (c *Converter) convertAggregatedAsset(aggregated *AggregatedAsset) (*cdx.Co
 // addPQCProperties writes the group's post-quantum classification as flat
 // properties: the one with the soonest NIST dates among its assets, each the
 // report's own when it is current, recomputed when an older dataset produced
-// it or the report predates scan format 1.8. When the group's dates or
-// parameters differ, one more property says that these dates, like the curve,
-// key size or parameter set the component states, are one finding's.
+// it or the report predates scan format 1.8.
 //
 // A protocol component carries them too (roadmap#72): a TLS finding whose
 // project configures no groups is classified from its library's defaults, and
@@ -282,8 +281,27 @@ func addPQCProperties(component *cdx.Component, aggregated *AggregatedAsset) {
 	for _, p := range pqc.Properties(aggregated.PQC) {
 		addCustomProperty(component, p.Name, p.Value)
 	}
-	if aggregated.PQCVaries && pqc.HasDates(aggregated.PQC) {
+	if aggregated.PQCMixed {
+		omitParameter(component)
 		addCustomProperty(component, scanossPQCDateScopePropertyName, pqcDateScopeSoonest)
+		addCustomProperty(component, scanossPQCDateParameterPropertyName, aggregated.PQCParameter)
+	}
+}
+
+// omitParameter removes what states one parameter for a whole group whose
+// findings have different ones.
+func omitParameter(component *cdx.Component) {
+	crypto := component.CryptoProperties
+	if crypto.AlgorithmProperties != nil {
+		crypto.AlgorithmProperties.ParameterSetIdentifier = ""
+	}
+	if oid.NamesParameter(crypto.OID) {
+		crypto.OID = ""
+	}
+	if component.Properties != nil {
+		*component.Properties = slices.DeleteFunc(*component.Properties, func(p cdx.Property) bool {
+			return p.Name == scanossCurvePropertyName
+		})
 	}
 }
 

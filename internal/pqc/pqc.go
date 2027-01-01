@@ -150,23 +150,17 @@ func nistYears(c *entities.PQCClassification) (first, last int) {
 	return never, never
 }
 
-// HasDates reports whether a classification dates its asset, or says that
-// NIST disallows it already.
-func HasDates(c *entities.PQCClassification) bool {
-	return c != nil && (len(c.Deadlines) > 0 || nistOf(c).Status == schema.NISTDisallowed)
-}
-
-// SameDates reports whether two classifications give the same years and the
-// same NIST status.
+// SameDates reports whether what one classification says about dates holds for
+// the other too: status, NIST years and status, basis and missing facts.
 func SameDates(a, b *entities.PQCClassification) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return nistOf(a).Status == nistOf(b).Status &&
-		slices.EqualFunc(a.Deadlines, b.Deadlines, func(x, y entities.PQCDeadline) bool {
-			return x.Source == y.Source && x.DeprecatedAfter == y.DeprecatedAfter &&
-				x.DisallowedAfter == y.DisallowedAfter && x.MigrateBy == y.MigrateBy
-		})
+	nistA, nistB := nistOf(a), nistOf(b)
+	firstA, lastA := nistYears(a)
+	firstB, lastB := nistYears(b)
+	return a.Status == b.Status && firstA == firstB && lastA == lastB &&
+		nistA.Status == nistB.Status && nistA.Basis == nistB.Basis && slices.Equal(nistA.Missing, nistB.Missing)
 }
 
 // nistOf is a classification's NIST block, empty when it has none.

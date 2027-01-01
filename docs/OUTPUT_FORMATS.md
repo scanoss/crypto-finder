@@ -143,17 +143,25 @@ A CBOM writes them as `scanoss:pqcNISTDeprecatedAfter`,
 (comma-separated) and `scanoss:pqcNISTURL`, each only when it has a value.
 
 A component groups the findings of one algorithm name, so its findings can have
-different dates, curves or key sizes. It then shows one of them, whole: the one
-with the soonest NIST dates, and of those the one with the most missing facts.
-The curve, size, parameter set, primitive, mode and OID it states are that
-finding's too, whatever the order of the findings. When they all agree, the first
-finding in the report supplies the rest, as before.
+different curves or key sizes. Its `scanoss:pqc*` properties are then those of one
+finding: the one with the soonest NIST dates, and of those the one with the most
+missing facts, whatever the order of the findings.
 
-When the dates, curves, key sizes or parameter sets in the group differ, the
-component also carries `scanoss:pqcDateScope` with the value `soonest-in-group`:
-its dates are the soonest of the group and do not apply to every finding in it.
-The individual dates are in the scan report. The `scanoss:classical*` properties
-are still the most severe assessment in the group, which can be another finding's.
+When another finding of the group has a different `status`, NIST year, NIST status,
+basis or missing facts, or no classification, those properties do not hold for every
+finding. The component then differs in three ways:
+
+- `scanoss:pqcDateScope` is `soonest-in-group`. It is also written when no finding
+  has a date, such as an `unassessed` one beside a `hybrid` one.
+- `scanoss:pqcDateParameter` is the curve, or else the key size or parameter set, of
+  the finding the dates come from, such as `P-256`. It is left out when that finding
+  states none. When several findings have exactly those dates, it names one of them.
+- What states one parameter for the whole component is left out:
+  `parameterSetIdentifier`, `scanoss:curve`, and an OID that stands for one parameter
+  set, such as AES-256-GCM's.
+
+Read the dates of each finding in the scan report. Every other field describes the
+group as before, `scanoss:classical*` included.
 
 ### Related Material Followed From Random Draws
 

@@ -13,12 +13,12 @@
 - A CBOM carries the same as `scanoss:pqcNISTStatus`, `scanoss:pqcNISTBasis`,
   `scanoss:pqcNISTMissing` and `scanoss:pqcNISTURL`, beside the existing
   properties. `convert` and `cbom` date older reports again.
-- A CBOM component that groups findings with different dates, curves or key sizes
-  shows the finding with the soonest NIST dates: its parameter set, primitive,
-  mode and OID now come from that same finding, not from the first one in the
-  report, whatever the order of the findings. The new property
-  `scanoss:pqcDateScope` with the value `soonest-in-group` says that the dates do
-  not apply to every finding in the component.
+- A CBOM component that groups several findings shows the soonest NIST dates among
+  them. When these do not hold for every finding, because another one has different
+  dates, missing facts or no classification, `scanoss:pqcDateScope` is
+  `soonest-in-group`, `scanoss:pqcDateParameter` names the curve, key size or
+  parameter set the dates belong to, and the component no longer has a
+  `parameterSetIdentifier`, a `scanoss:curve` or an OID for one parameter set.
 - The PQC dataset is crypto-pqc-dataset v1.9.0 (`github.com/scanoss/reach`
   v0.90.0). A TLS finding that states a suite, curve or key size is no longer
   classified by its library's default groups, and one that states only a cipher
