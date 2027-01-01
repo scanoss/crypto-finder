@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.13.0] - 2027-01-01
+### Added
+- Each frame of a Go call chain shows, in `conditions`, what the source checks
+  before the call that leads on: `if`, `else`, `case`, `default` and an earlier
+  exit, as written and with the line. The last frame shows those of the crypto
+  call. An empty list means there is no condition; no list means the graph did
+  not record them (another language, or a dependency whose stored graph is
+  older). Conditions never drop a route or change a verdict.
+- The default `--export-callgraph` schema is `6.19`
+  (`schemas/callgraph-schema-6.19.json`), which adds `conditions`. The inlined
+  schema stays `6.14`.
+- Go graph fragments carry `go_guards` and the graph algorithm id is
+  `graph-algo-go-24`: mine stored Go graphs again to get conditions on
+  dependency frames. Older graphs keep working, without them.
+- Use `scan --scan-dependencies --gradle-runtime-project :server` to inventory the selected Gradle project's runtime dependencies and transitives without mixing in versions from sibling classpaths.
+### Fixed
+- A Go route no longer stops at a call on an element of a variadic parameter
+  (`for _, c := range codecs`, with `codecs ...Codec`), as in
+  `gorilla/securecookie`. A finding behind such a call read `unreachable`.
+- `scan --scan-dependencies` on a Gradle build with several projects now requests each package at the version the build's main application runs, with no option needed. It used to request the lowest version by text order (`1.15` before `1.21.0`), and could miss a version only the application's classpath selects. The versions left out are listed in `deps_skipped_list` with reason `other_version_requested`.
+- `scan --scan-dependencies` on a Maven build whose modules resolve a package at several versions now requests the highest one instead of the first by text order, and lists the others with reason `other_version_requested`.
+- Hybrid `--scan-dependencies` scans apply `--offline-memory-mb` during project analysis as well as local fallback. This reduces memory spikes before the first API request. An explicit `GOMEMLIMIT` still takes precedence.
+- Dependency scans load larger cached graphs first and release the Java type index used for local dependency analysis before loading the graphs. This reduces overlap between temporary buffers and retained graphs on multi-dependency scans with `--offline` or the online fallback.
+- Gradle dependency resolution now uses `--no-daemon` so the export does not leave a new JVM consuming memory during graph analysis. Repeated Gradle scans may take longer to start.
+- With `--scan-dependencies`, a request-level `NO_INFO` with no package results now triggers local analysis of the pinned dependencies. `--no-offline-fallback` disables it. If no package can be recovered, `--progress` identifies the skipped ecosystem as `reachability_unavailable` when another ecosystem succeeds.
+
 ## [1.12.0] - 2026-12-30
 ### Added
 - The classical assessment now names what decided its status in `decided_by`,
