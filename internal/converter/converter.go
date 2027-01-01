@@ -28,6 +28,7 @@ import (
 	cdx "github.com/CycloneDX/cyclonedx-go"
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
+	pqcdataset "github.com/scanoss/crypto-pqc-dataset"
 
 	"github.com/scanoss/crypto-finder/internal/entities"
 	"github.com/scanoss/crypto-finder/internal/oid"
@@ -281,7 +282,8 @@ func addPQCProperties(component *cdx.Component, aggregated *AggregatedAsset) {
 	for _, p := range pqc.Properties(aggregated.PQC) {
 		addCustomProperty(component, p.Name, p.Value)
 	}
-	if aggregated.PQCMixed {
+	// Only a vulnerable asset has dates to mark.
+	if aggregated.PQCMixed && aggregated.PQC.Status == string(pqcdataset.Vulnerable) {
 		omitParameter(component)
 		addCustomProperty(component, scanossPQCDateScopePropertyName, pqcDateScopeSoonest)
 		addCustomProperty(component, scanossPQCDateParameterPropertyName, aggregated.PQCParameter)

@@ -67,6 +67,9 @@ func TestGroupedComponent(t *testing.T) {
 	}
 	pkcs1 := finding("RSA-PKCS1-1.5", "", "algorithmPrimitive", "pke")
 	verify := finding("RSA-PKCS1-1.5", "RSASSA-PKCS1", "operation", "verify")
+	// No dates, so no marker, and the component keeps its parameter set.
+	unknown, hybrid := exchange("", ""), exchange("X25519MLKEM768", "")
+	unknown["algorithmParameterSetIdentifier"], hybrid["algorithmParameterSetIdentifier"] = "512", "768"
 	const rsaSHA256 = "1.2.840.113549.1.1.11"
 
 	for name, tc := range map[string]groupCase{
@@ -80,7 +83,7 @@ func TestGroupedComponent(t *testing.T) {
 		"missing facts":                {findings: []map[string]string{pkcs1, verify}, mixed: true},
 		"dated with undated":           {findings: []map[string]string{exchange("ECDH", "P-384"), exchange("ECDH", "X25519")}, mixed: true, parameter: "P-384"},
 		"dated, hybrid, unclassified":  {findings: []map[string]string{exchange("ECDH", "P-384"), exchange("", ""), exchange("X25519MLKEM768", "")}, mixed: true, parameter: "P-384"},
-		"unclassified with hybrid":     {findings: []map[string]string{exchange("", ""), exchange("X25519MLKEM768", "")}, mixed: true},
+		"unclassified with hybrid":     {findings: []map[string]string{unknown, hybrid}},
 		"soonest has no primitive":     {findings: []map[string]string{ecdsa("P-256", "algorithmPrimitive", ""), ecdsa("P-384")}, mixed: true, parameter: "P-256"},
 		"one curve, two parameter IDs": {findings: []map[string]string{setOnly("P-256"), setOnly("secp256r1")}},
 		"one curve, two spellings":     {findings: []map[string]string{ecdsa("P-256"), ecdsa("secp256r1")}},
