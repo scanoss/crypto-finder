@@ -19,7 +19,9 @@
 package pqc
 
 import (
+	"cmp"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -74,54 +76,112 @@ func classify(r *Refresher, mined *entities.PQCClassification, f finding) *entit
 	return c.ToSchema()
 }
 
-// Sooner returns the classification whose NIST dates come first, a when they
-// come together: what NIST disallows already, then the earliest year, an exact
-// date before an inferred one of the same year. Only vulnerable assets have
-// dates, so one comes before any other, and a stands when neither is.
-func Sooner(a, b *entities.PQCClassification) *entities.PQCClassification {
-	if !vulnerable(b) {
-		return a
+// CompareSoonest orders whole classifications for a component that groups
+// several findings and shows one of them: negative when a comes first, zero
+// only when the two are equal. The soonest NIST dates come first, then the
+// classification with more missing facts, since its dates are the less
+// certain. The remaining fields only make the order total, so that the one
+// shown never depends on the order of the findings.
+func CompareSoonest(a, b *entities.PQCClassification) int {
+	if a == nil || b == nil {
+		return cmp.Compare(boolInt(a == nil), boolInt(b == nil))
 	}
-	if !vulnerable(a) {
-		return b
-	}
-	yearA, yearB := nistYear(a), nistYear(b)
-	if yearB < yearA || (yearB == yearA && inferred(a) && !inferred(b)) {
-		return b
-	}
-	return a
+	nistA, nistB := nistOf(a), nistOf(b)
+	firstA, lastA := nistYears(a)
+	firstB, lastB := nistYears(b)
+	return cmp.Or(
+		cmp.Compare(statusRank(a.Status), statusRank(b.Status)),
+		cmp.Compare(firstA, firstB),
+		cmp.Compare(lastA, lastB),
+		cmp.Compare(len(nistB.Missing), len(nistA.Missing)),
+		cmp.Compare(a.Deadline, b.Deadline),
+		strings.Compare(a.Status, b.Status),
+		strings.Compare(a.Family, b.Family),
+		slices.CompareFunc(a.Deadlines, b.Deadlines, compareDeadline),
+		cmp.Compare(boolInt(a.NIST == nil), boolInt(b.NIST == nil)),
+		strings.Compare(nistA.Status, nistB.Status),
+		strings.Compare(nistA.Basis, nistB.Basis),
+		slices.Compare(nistA.Missing, nistB.Missing),
+		strings.Compare(nistA.URL, nistB.URL),
+		strings.Compare(a.DatasetVersion, b.DatasetVersion),
+	)
 }
 
-// nistYear is the first year of an asset's NIST dates, for ordering: 0 when
-// NIST disallows it already, and after every year when NIST gives it none.
-func nistYear(c *entities.PQCClassification) int {
+func compareDeadline(a, b entities.PQCDeadline) int {
+	return cmp.Or(
+		strings.Compare(a.Source, b.Source),
+		cmp.Compare(a.DeprecatedAfter, b.DeprecatedAfter),
+		cmp.Compare(a.DisallowedAfter, b.DisallowedAfter),
+		cmp.Compare(a.MigrateBy, b.MigrateBy),
+		strings.Compare(a.Citation, b.Citation),
+	)
+}
+
+// statusRank puts a vulnerable asset, the only kind with dates, before one
+// that could not be assessed, and that before any other.
+func statusRank(status string) int {
+	switch status {
+	case string(pqcdataset.Vulnerable):
+		return 0
+	case string(pqcdataset.Unassessed):
+		return 1
+	default:
+		return 2
+	}
+}
+
+// nistYears are the first and last year of an asset's NIST dates, for
+// ordering: 0 when NIST disallows it already, and after every year when NIST
+// gives it none.
+func nistYears(c *entities.PQCClassification) (first, last int) {
 	const never = 1 << 30
 	if c.NIST == nil {
-		return never
+		return never, never
 	}
 	if c.NIST.Status == schema.NISTDisallowed {
-		return 0
+		return 0, 0
 	}
 	for _, d := range c.Deadlines {
-		if d.Source != pqcdataset.SourceNISTTransitions {
-			continue
-		}
-		if d.DeprecatedAfter != 0 {
-			return d.DeprecatedAfter
-		}
-		if d.DisallowedAfter != 0 {
-			return d.DisallowedAfter
+		if d.Source == pqcdataset.SourceNISTTransitions {
+			last = cmp.Or(d.DisallowedAfter, never)
+			return cmp.Or(d.DeprecatedAfter, last), last
 		}
 	}
-	return never
+	return never, never
 }
 
-func vulnerable(c *entities.PQCClassification) bool {
-	return c != nil && c.Status == string(pqcdataset.Vulnerable)
+// HasDates reports whether a classification dates its asset, or says that
+// NIST disallows it already.
+func HasDates(c *entities.PQCClassification) bool {
+	return c != nil && (len(c.Deadlines) > 0 || nistOf(c).Status == schema.NISTDisallowed)
 }
 
-func inferred(c *entities.PQCClassification) bool {
-	return c.NIST != nil && c.NIST.Basis == schema.BasisInferred
+// SameDates reports whether two classifications give the same years and the
+// same NIST status.
+func SameDates(a, b *entities.PQCClassification) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return nistOf(a).Status == nistOf(b).Status &&
+		slices.EqualFunc(a.Deadlines, b.Deadlines, func(x, y entities.PQCDeadline) bool {
+			return x.Source == y.Source && x.DeprecatedAfter == y.DeprecatedAfter &&
+				x.DisallowedAfter == y.DisallowedAfter && x.MigrateBy == y.MigrateBy
+		})
+}
+
+// nistOf is a classification's NIST block, empty when it has none.
+func nistOf(c *entities.PQCClassification) schema.PQCNISTStatus {
+	if c.NIST == nil {
+		return schema.PQCNISTStatus{}
+	}
+	return *c.NIST
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // Annotate sets the post-quantum classification and the classical security

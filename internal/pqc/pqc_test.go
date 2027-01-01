@@ -4,6 +4,7 @@
 package pqc
 
 import (
+	"cmp"
 	"maps"
 	"reflect"
 	"strings"
@@ -199,29 +200,56 @@ func TestAnnotateIgnoresACopiedBlock(t *testing.T) {
 	}
 }
 
-func TestSooner(t *testing.T) {
+func TestCompareSoonest(t *testing.T) {
 	// Each one comes before the ones below it.
 	order := []*entities.PQCClassification{
 		classified(map[string]string{"algorithmName": "TLS_RSA_WITH_AES_128_GCM_SHA256"}),
-		classified(map[string]string{"algorithmFamily": "ECDSA", "ellipticCurve": "P-256"}),
 		classified(map[string]string{"algorithmFamily": "ECDSA"}),
+		classified(map[string]string{"algorithmFamily": "ECDSA", "ellipticCurve": "P-256"}),
+		classified(map[string]string{"algorithmName": "RSA-PKCS1-1.5"}),
+		classified(map[string]string{"algorithmFamily": "RSASSA-PKCS1", "operation": "verify"}),
 		classified(map[string]string{"algorithmFamily": "ECDSA", "ellipticCurve": "P-384"}),
 		classified(map[string]string{"algorithmFamily": "ECDH", "algorithmName": "X25519"}),
+		classified(map[string]string{"algorithmName": "no such algorithm"}),
+		classified(map[string]string{"algorithmName": "X25519MLKEM768"}),
+		nil,
+	}
+	if got := strings.Join(order[3].NIST.Missing, ","); got != "key_bits,operation" {
+		t.Fatalf("missing = %q, want two facts", got)
 	}
 	for i, a := range order {
-		for _, b := range order[i:] {
-			if Sooner(a, b) != a || Sooner(b, a) != a {
-				t.Errorf("%+v does not come before %+v", a, b)
+		for j, b := range order {
+			if got := CompareSoonest(a, b); got != cmp.Compare(i, j) {
+				t.Errorf("CompareSoonest(%+v, %+v) = %d, want %d", a, b, got, cmp.Compare(i, j))
 			}
 		}
 	}
-	hybrid := classified(map[string]string{"algorithmName": "X25519MLKEM768"})
-	for _, undated := range []*entities.PQCClassification{nil, hybrid} {
-		if last := order[len(order)-1]; Sooner(undated, last) != last || Sooner(last, undated) != last {
-			t.Errorf("%+v comes before a vulnerable asset", undated)
+}
+
+// Two classifications that differ in any field are never equal, or the one a
+// component shows would depend on the order of the findings.
+func TestCompareSoonestReadsEveryField(t *testing.T) {
+	base := func() *entities.PQCClassification {
+		return classified(map[string]string{"algorithmFamily": "ECDSA"})
+	}
+	check := func(name string, pick func(*entities.PQCClassification) reflect.Value) {
+		for i := range pick(base()).NumField() {
+			changed := base()
+			f := pick(changed).Field(i)
+			switch {
+			case f.CanInt():
+				f.SetInt(f.Int() + 1)
+			case f.Kind() == reflect.String:
+				f.SetString(f.String() + "x")
+			default:
+				f.SetZero()
+			}
+			if ab, ba := CompareSoonest(base(), changed), CompareSoonest(changed, base()); ab == 0 || ab != -ba {
+				t.Errorf("%s.%s: %d and %d", name, pick(changed).Type().Field(i).Name, ab, ba)
+			}
 		}
 	}
-	if Sooner(hybrid, nil) != hybrid || Sooner(nil, hybrid) != nil {
-		t.Error("the first asset does not stand when neither has dates")
-	}
+	check("PQC", func(c *entities.PQCClassification) reflect.Value { return reflect.ValueOf(c).Elem() })
+	check("NIST", func(c *entities.PQCClassification) reflect.Value { return reflect.ValueOf(c.NIST).Elem() })
+	check("Deadline", func(c *entities.PQCClassification) reflect.Value { return reflect.ValueOf(&c.Deadlines[0]).Elem() })
 }

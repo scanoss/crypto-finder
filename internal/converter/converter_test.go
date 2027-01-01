@@ -836,7 +836,7 @@ func TestConverter_ComponentShowsTheSoonestNISTDates(t *testing.T) {
 		{[]string{"P-384", "P-256"}, "2027", "deprecated", "exact"},
 		{[]string{"P-256", "P-384"}, "2027", "deprecated", "exact"},
 		{[]string{"P-384", ""}, "2027", "deprecated", "inferred"},
-		{[]string{"", "P-256"}, "2027", "deprecated", "exact"},
+		{[]string{"", "P-256"}, "2027", "deprecated", "inferred"},
 		{[]string{"P-384"}, "2028", "approved", "exact"},
 	} {
 		report := loadFixture(t, "all_asset_types.json")

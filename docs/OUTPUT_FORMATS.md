@@ -140,9 +140,20 @@ older report, and its `NIST IR 8547` dates (2030 and 2035) are superseded.
 A CBOM writes them as `scanoss:pqcNISTDeprecatedAfter`,
 `scanoss:pqcNISTDisallowedAfter`, `scanoss:pqcNISTCitation`,
 `scanoss:pqcNISTStatus`, `scanoss:pqcNISTBasis`, `scanoss:pqcNISTMissing`
-(comma-separated) and `scanoss:pqcNISTURL`, each only when it has a value. A
-component that groups findings with different curves or key sizes carries the
-classification with the soonest NIST dates among them.
+(comma-separated) and `scanoss:pqcNISTURL`, each only when it has a value.
+
+A component groups the findings of one algorithm name, so its findings can have
+different dates, curves or key sizes. It then shows one of them, whole: the one
+with the soonest NIST dates, and of those the one with the most missing facts.
+The curve, size, parameter set, primitive, mode and OID it states are that
+finding's too, whatever the order of the findings. When they all agree, the first
+finding in the report supplies the rest, as before.
+
+When the dates, curves, key sizes or parameter sets in the group differ, the
+component also carries `scanoss:pqcDateScope` with the value `soonest-in-group`:
+its dates are the soonest of the group and do not apply to every finding in it.
+The individual dates are in the scan report. The `scanoss:classical*` properties
+are still the most severe assessment in the group, which can be another finding's.
 
 ### Related Material Followed From Random Draws
 
