@@ -30,7 +30,7 @@ import (
 )
 
 // groupCase is a group of findings that becomes one component. The first
-// finding has the soonest dates.
+// finding has the soonest dates, when any is vulnerable.
 type groupCase struct {
 	findings  []map[string]string
 	mixed     bool
@@ -40,7 +40,8 @@ type groupCase struct {
 
 // TestGroupedComponent converts each group in every order, also with its last
 // finding found twice, and compares the whole component in CycloneDX 1.7 and
-// 1.6. The PQC properties never depend on the order. All others come from the
+// 1.6. With a vulnerable finding the PQC properties never depend on the order;
+// without one they are those of the first finding. All others come from the
 // findings in report order, and only the parameter leaves a mixed component.
 func TestGroupedComponent(t *testing.T) {
 	t.Parallel()
@@ -82,6 +83,9 @@ func TestGroupedComponent(t *testing.T) {
 	sha512 := func(more ...string) map[string]string {
 		return finding("ECDSA-SHA512", "ECDSA", append([]string{"algorithmParameterSetIdentifier", "512"}, more...)...)
 	}
+	cipher := func(family string) map[string]string {
+		return finding("cipher", family, "algorithmPrimitive", "block-cipher", "algorithmParameterSetIdentifier", "128")
+	}
 	const rsaSHA256 = "1.2.840.113549.1.1.11"
 
 	for name, tc := range map[string]groupCase{
@@ -104,7 +108,13 @@ func TestGroupedComponent(t *testing.T) {
 		"missing facts":                {findings: []map[string]string{pkcs1, verify}, mixed: true},
 		"dated with undated":           {findings: []map[string]string{exchange("ECDH", "P-384"), exchange("ECDH", "X25519")}, mixed: true, parameter: "P-384"},
 		"dated, hybrid, unclassified":  {findings: []map[string]string{exchange("ECDH", "P-384"), exchange("", ""), exchange("X25519MLKEM768", "")}, mixed: true, parameter: "P-384"},
-		"unclassified with hybrid":     {findings: []map[string]string{unknown, hybrid}},
+		"unassessed with hybrid":       {findings: []map[string]string{unknown, hybrid}},
+		"unassessed, hybrid and other": {findings: []map[string]string{unknown, hybrid, exchange("AES", "")}},
+		"DES with AES":                 {findings: []map[string]string{cipher("DES"), cipher("AES")}},
+		"DES, AES and Camellia":        {findings: []map[string]string{cipher("DES"), cipher("AES"), cipher("CAMELLIA")}},
+		"AES with unassessed":          {findings: []map[string]string{cipher("AES"), cipher("")}},
+		"DES, AES and unassessed":      {findings: []map[string]string{cipher("DES"), cipher("AES"), cipher("")}},
+		"AES, unassessed and ECDSA":    {findings: []map[string]string{finding("cipher", "ECDSA", "ellipticCurve", "P-256"), cipher("AES"), cipher("")}, mixed: true, parameter: "P-256"},
 		"soonest has no primitive":     {findings: []map[string]string{ecdsa("P-256", "algorithmPrimitive", ""), ecdsa("P-384")}, mixed: true, parameter: "P-256"},
 		"one curve, two parameter IDs": {findings: []map[string]string{setOnly("P-256"), setOnly("secp256r1")}},
 		"one curve, two spellings":     {findings: []map[string]string{ecdsa("P-256"), ecdsa("secp256r1")}},
@@ -189,7 +199,11 @@ func (tc *groupCase) component(soonest *entities.Finding, order []entities.Findi
 		}
 	}
 
-	for _, p := range pqc.Properties(refresher.Current(&soonest.CryptographicAssets[0])) {
+	shown := refresher.Current(&soonest.CryptographicAssets[0])
+	if shown.Status != "vulnerable" {
+		shown = refresher.Current(&order[0].CryptographicAssets[0])
+	}
+	for _, p := range pqc.Properties(shown) {
 		add(p.Name, p.Value)
 	}
 	if tc.mixed {

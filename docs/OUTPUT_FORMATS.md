@@ -143,12 +143,12 @@ A CBOM writes them as `scanoss:pqcNISTDeprecatedAfter`,
 (comma-separated) and `scanoss:pqcNISTURL`, each only when it has a value.
 
 A component groups the findings of one algorithm name, so its findings can have
-different curves or key sizes. Its `scanoss:pqc*` properties are then those of one
-finding: the one with the soonest NIST dates, and of those the one with the most
-missing facts, whatever the order of the findings.
+different curves or key sizes. When at least one is `vulnerable`, its `scanoss:pqc*`
+properties are those of one finding: the one with the soonest NIST dates, and of those
+the one with the most missing facts, whatever the order of the findings.
 
-When that finding is `vulnerable` and the `pqc` block of another one differs in
-anything but `dataset_version`, or is absent, those properties do not hold for every
+When the `pqc` block of another finding differs from that one in anything but
+`dataset_version`, or is absent, those properties do not hold for every
 finding. ECDSA P-256 with P-384 is such a group, by its dates, and so is ECDSA P-256
 with ECDH P-256, by its family. ECDSA P-384 with P-521 is not: their blocks are equal.
 The component then differs in three ways:
@@ -163,9 +163,9 @@ The component then differs in three ways:
   `parameterSetIdentifier`, `scanoss:curve`, and an OID that stands for one parameter
   set, such as AES-256-GCM's.
 
-A group without a vulnerable finding, such as a `hybrid` one beside an `unassessed`
-one, has no dates. Its `scanoss:pqc*` properties are still those of one finding, but it
-has neither property and keeps its parameter set.
+A group without a vulnerable finding, such as DES beside AES, has no dates to compare.
+Its `scanoss:pqc*` properties are those of its first finding in the report, like its
+other fields, and it has none of these differences.
 
 Read the dates of each finding in the scan report. Every other field describes the
 group as before, `scanoss:classical*` included.

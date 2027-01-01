@@ -63,7 +63,8 @@ type AggregatedAsset struct {
 	// when another asset has a different one; PQCParameter is then the curve or
 	// key size that gives these dates, if one does. Like the key size above,
 	// the curve is not part of the aggregation key, so a P-256 use must not
-	// hide behind a P-384 one.
+	// hide behind a P-384 one. A group without a vulnerable asset has no dates:
+	// PQC is then that of ReferenceAsset and PQCMixed is not set.
 	PQC          *entities.PQCClassification
 	PQCMixed     bool
 	PQCParameter string
@@ -221,7 +222,7 @@ func (a *Aggregator) aggregateFindings(findings []entities.Finding) ([]Aggregate
 	// Convert map to slice
 	result := make([]AggregatedAsset, 0, len(assetMap))
 	for _, aggregated := range assetMap {
-		aggregated.nameParameter(&refresher)
+		aggregated.finishPQC(&refresher)
 		result = append(result, *aggregated)
 	}
 
@@ -239,10 +240,15 @@ func (g *AggregatedAsset) addPQC(c *entities.PQCClassification, asset *entities.
 	}
 }
 
-// nameParameter sets the parameter of a mixed group's dates. Of several
-// findings with the same dates, the parameter that sorts first is taken, so
+// finishPQC completes the classification once the group has all its findings.
+// Without a vulnerable one there is no date to compare, so the group keeps the
+// classification of its first finding, as it does its other fields. Of several
+// findings with the soonest dates, the parameter that sorts first is named, so
 // that the order of the findings never decides.
-func (g *AggregatedAsset) nameParameter(refresher *pqc.Refresher) {
+func (g *AggregatedAsset) finishPQC(refresher *pqc.Refresher) {
+	if !pqc.Dated(g.PQC) {
+		g.PQC, g.PQCMixed = refresher.Current(g.ReferenceAsset), false
+	}
 	if !g.PQCMixed {
 		return
 	}

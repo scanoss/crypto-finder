@@ -210,8 +210,8 @@ func TestCompareSoonest(t *testing.T) {
 		classified(map[string]string{"algorithmFamily": "RSASSA-PKCS1", "operation": "verify"}),
 		classified(map[string]string{"algorithmFamily": "ECDSA", "ellipticCurve": "P-384"}),
 		classified(map[string]string{"algorithmFamily": "ECDH", "algorithmName": "X25519"}),
-		classified(map[string]string{"algorithmName": "no such algorithm"}),
 		classified(map[string]string{"algorithmName": "X25519MLKEM768"}),
+		classified(map[string]string{"algorithmName": "no such algorithm"}),
 		nil,
 	}
 	if got := strings.Join(order[3].NIST.Missing, ","); got != "key_bits,operation" {
@@ -226,7 +226,7 @@ func TestCompareSoonest(t *testing.T) {
 	}
 }
 
-// Only what a classification says about dates makes a group mixed.
+// Any difference but the dataset version makes a group mixed.
 func TestSame(t *testing.T) {
 	ecdsa := func(curve string) *entities.PQCClassification {
 		return classified(map[string]string{"algorithmFamily": "ECDSA", "ellipticCurve": curve})

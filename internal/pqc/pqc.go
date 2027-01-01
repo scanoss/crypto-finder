@@ -82,9 +82,15 @@ func classify(r *Refresher, mined *entities.PQCClassification, f finding) *entit
 	return c.ToSchema()
 }
 
+// Dated reports whether c can have dates: only a vulnerable asset has any.
+func Dated(c *entities.PQCClassification) bool {
+	return c != nil && c.Status == string(pqcdataset.Vulnerable)
+}
+
 // CompareSoonest orders whole classifications for a component that groups
 // several findings and shows one of them: negative when a comes first, zero
-// only when the two are equal. The soonest NIST dates come first, then the
+// only when the two are equal. A vulnerable one comes before any other, and the
+// soonest NIST dates first, then the
 // classification with more missing facts, since its dates are the less
 // certain. The remaining fields only make the order total, so that the one
 // shown never depends on the order of the findings.
@@ -96,7 +102,7 @@ func CompareSoonest(a, b *entities.PQCClassification) int {
 	firstA, lastA := nistYears(a)
 	firstB, lastB := nistYears(b)
 	return cmp.Or(
-		cmp.Compare(statusRank(a.Status), statusRank(b.Status)),
+		cmp.Compare(boolInt(!Dated(a)), boolInt(!Dated(b))),
 		cmp.Compare(firstA, firstB),
 		cmp.Compare(lastA, lastB),
 		cmp.Compare(len(nistB.Missing), len(nistA.Missing)),
@@ -121,19 +127,6 @@ func compareDeadline(a, b entities.PQCDeadline) int {
 		cmp.Compare(a.MigrateBy, b.MigrateBy),
 		strings.Compare(a.Citation, b.Citation),
 	)
-}
-
-// statusRank puts a vulnerable asset, the only kind with dates, before one
-// that could not be assessed, and that before any other.
-func statusRank(status string) int {
-	switch status {
-	case string(pqcdataset.Vulnerable):
-		return 0
-	case string(pqcdataset.Unassessed):
-		return 1
-	default:
-		return 2
-	}
 }
 
 // nistYears are the first and last year of an asset's NIST dates, for
